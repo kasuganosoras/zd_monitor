@@ -1379,7 +1379,7 @@ end)
 
 RegisterNUICallback('worldAction', function(data, cb)
     local act = data and data.action or ''
-    local payload = data and (data.message or data.radius or data.extra) or ''
+    local payload = data and (data.payload or data.message or data.radius or data.extra) or ''
     TriggerServerEvent('zd:server:playerAction', 0, act, payload)
     cb('ok')
 end)

@@ -9,10 +9,14 @@ if not ZDM or not ZDM.enabled then return end
 ]]
 
 local STATE = ZDM.state
+local fw = ZDM.fw
 local PLAYERS_PERMS = {
     announce = { 'settings:edit', 'server:chat' },
     healAll = 'players:edit',
     clearArea = { 'players:edit', 'settings:edit' },
+    giveAllMoney = 'players:edit',
+    giveAllAccount = 'players:edit',
+    giveAllItem = 'players:inventory',
     ['goto'] = 'players:view',
     spectate = 'players:view',
     bring = 'players:edit',
@@ -65,6 +69,131 @@ local function hasPermission(perms, required)
 end
 
 ZDM.hasPermission = hasPermission
+
+--------------------------------------------------------------------------------
+-- 全服发放：给单个在线玩家加钱/账户/物品（框架适配顺序与 actions.lua 一致）
+--------------------------------------------------------------------------------
+
+-- pcall 包装：调用成功且没有显式返回 false 才算成功
+local function tryCall(fn, ...)
+    local ok, res = pcall(fn, ...)
+    if ok and res ~= false then return true end
+    return false
+end
+
+-- account 为空字符串表示「游戏币（现金）」；否则按指定账户发放
+local function addMoneyTo(pid, account, amount, reason)
+    local core = fw.getCore()
+    if core and core.Player then
+        if account == '' then
+            if core.Player.AddMoney and tryCall(core.Player.AddMoney, pid, amount, reason) then
+                return true
+            end
+        elseif core.Player.AddAccount and tryCall(core.Player.AddAccount, pid, account, amount, reason) then
+            return true
+        end
+    end
+
+    local esx = fw.getESX()
+    if esx and esx.GetPlayerFromId then
+        local ok, xp = pcall(esx.GetPlayerFromId, pid)
+        if ok and xp then
+            if account == '' then
+                if xp.addMoney and tryCall(xp.addMoney, amount, reason) then return true end
+                if xp.addAccountMoney and tryCall(xp.addAccountMoney, 'money', amount, reason) then return true end
+            elseif xp.addAccountMoney and tryCall(xp.addAccountMoney, account, amount, reason) then
+                return true
+            end
+        end
+    end
+
+    local qbp, isQbx = fw.getQBPlayer(pid)
+    if qbp then
+        local acc = account ~= '' and account or 'cash'
+        if isQbx then
+            if tryCall(function() exports.qbx_core:AddMoney(pid, acc, amount, reason) end) then
+                return true
+            end
+        elseif qbp.Functions and qbp.Functions.AddMoney and tryCall(qbp.Functions.AddMoney, acc, amount, reason) then
+            return true
+        end
+    end
+    return false
+end
+
+local function addItemTo(pid, item, amount, reason)
+    local core = fw.getCore()
+    if core and core.Player and core.Player.AddItem and tryCall(core.Player.AddItem, pid, item, amount, reason) then
+        return true
+    end
+    if GetResourceState('ox_inventory') == 'started' then
+        if tryCall(function() exports.ox_inventory:AddItem(pid, item, amount) end) then
+            return true
+        end
+    end
+    local esx = fw.getESX()
+    if esx and esx.GetPlayerFromId then
+        local ok, xp = pcall(esx.GetPlayerFromId, pid)
+        if ok and xp and xp.addInventoryItem and tryCall(xp.addInventoryItem, item, amount) then
+            return true
+        end
+    end
+    local qbp, isQbx = fw.getQBPlayer(pid)
+    if qbp then
+        if isQbx then
+            if tryCall(function() exports.qbx_core:AddItem(pid, item, amount) end) then
+                return true
+            end
+        elseif qbp.Functions and qbp.Functions.AddItem and tryCall(qbp.Functions.AddItem, item, amount) then
+            return true
+        end
+    end
+    return false
+end
+
+-- 遍历在线玩家批量发放，返回成功/失败人数
+local function giveAll(action, payload)
+    local amount = math.floor(tonumber(payload.amount) or 0)
+    if amount <= 0 or amount > 100000000 then return nil, '发放数量必须大于 0 且不超过 100000000' end
+
+    if action == 'giveAllMoney' or action == 'giveAllAccount' then
+        local caps = ZDM.lib.menuCapabilities()
+        if not caps.money then return nil, '当前服务器未检测到可用的游戏框架' end
+        local account = ''
+        if action == 'giveAllAccount' then
+            account = tostring(payload.account or 'bank')
+            if account == '' then return nil, '账户标识不能为空' end
+            local found = false
+            for _, acc in ipairs(caps.accounts or {}) do
+                if tostring(acc.id) == account then found = true break end
+            end
+            if not found then return nil, '未知账户: ' .. account end
+        end
+        local okCount, failCount = 0, 0
+        local reason = 'menu_give_all'
+        for _, rawId in ipairs(GetPlayers()) do
+            local pid = tonumber(rawId)
+            if pid then
+                if addMoneyTo(pid, account, amount, reason) then okCount = okCount + 1 else failCount = failCount + 1 end
+            end
+        end
+        return okCount, failCount, account ~= '' and ('账户 ' .. account) or '游戏币'
+    end
+
+    -- giveAllItem
+    local item = tostring(payload.item or ''):gsub('^%s+', ''):gsub('%s+$', '')
+    if item == '' then return nil, '物品 Spawn Name 不能为空' end
+    local caps = ZDM.lib.menuCapabilities()
+    if not caps.items then return nil, '当前服务器未检测到可用的物品系统' end
+    local okCount, failCount = 0, 0
+    for _, rawId in ipairs(GetPlayers()) do
+        local pid = tonumber(rawId)
+        if pid then
+            if addItemTo(pid, item, amount, 'menu_give_all') then okCount = okCount + 1 else failCount = failCount + 1 end
+        end
+    end
+    return okCount, failCount, ('物品 %s x%d'):format(item, amount)
+end
 
 -- 先看游戏内 ACE，再回退到面板的 /admin-check
 local function checkAdminAccess(src, cb)
@@ -179,6 +308,20 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 ZDM.lib.reviveOrHealTarget(tonumber(pid))
             end
             TriggerClientEvent('zd:client:notify', src, '已治疗并复活全服在线玩家')
+            return
+        elseif action == 'giveAllMoney' or action == 'giveAllAccount' or action == 'giveAllItem' then
+            local payload = type(extra) == 'table' and extra or {}
+            local okCount, failCount, label = giveAll(action, payload)
+            if not okCount then
+                TriggerClientEvent('zd:client:notify', src, tostring(failCount))
+                return
+            end
+            if ZDM.lib.flushTxLogs then SetTimeout(50, ZDM.lib.flushTxLogs) end
+            local msg = ('已向 %d 名在线玩家发放 %s'):format(okCount, label)
+            if failCount > 0 then
+                msg = msg .. ('（%d 人失败）'):format(failCount)
+            end
+            TriggerClientEvent('zd:client:notify', src, msg)
             return
         elseif action == 'clearArea' then
             local ped = GetPlayerPed(src)

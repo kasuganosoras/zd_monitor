@@ -1282,6 +1282,85 @@ function getMenuSpec(id) {
     if (hasPerm('players:edit')) {
       items.push({ icon: 'heart', label: '全服玩家回血', run: () => postNUI('worldAction', { action: 'healAll' }) });
     }
+    if (menuCaps.money && hasPerm('players:edit')) {
+      const promptGiveAllMoney = async (account) => {
+        const amtRaw = await openPrompt({
+          title: account ? `全服发放账户 (${account})` : '全服发放游戏币',
+          desc: '将向全部在线玩家发放，请核对数额后确认',
+          defaultValue: '1000',
+          placeholder: '输入每位玩家的发放金额...',
+          chips: [
+            { label: '1,000', value: '1000' },
+            { label: '5,000', value: '5000' },
+            { label: '10,000', value: '10000' },
+            { label: '50,000', value: '50000' },
+            { label: '100,000', value: '100000' }
+          ]
+        });
+        const amount = Math.floor(Number(amtRaw));
+        if (!amount || amount <= 0) return;
+        const payload = account ? { account, amount } : { amount };
+        postNUI('worldAction', { action: account ? 'giveAllAccount' : 'giveAllMoney', payload });
+      };
+      items.push({
+        icon: 'plus',
+        label: '全服发放游戏币',
+        sub: '向全部在线玩家发放现金',
+        arrow: true,
+        run: () => promptGiveAllMoney('')
+      });
+      const accList = Array.isArray(menuCaps.accounts) ? menuCaps.accounts : [];
+      if (accList.length > 0) {
+        items.push({
+          icon: 'wallet',
+          label: '全服发放指定账户',
+          sub: '银行 / 黑钱 / 加密货币等账户资金',
+          arrow: true,
+          run: async () => {
+            const account = await openPrompt({
+              title: '全服发放指定账户 - 选择账户',
+              desc: '将向全部在线玩家发放所选账户的资金',
+              defaultValue: accList[0].id,
+              placeholder: '如 bank',
+              chips: accList.map((a) => ({ label: a.label, value: a.id }))
+            });
+            if (!account) return;
+            await promptGiveAllMoney(account);
+          }
+        });
+      }
+    }
+    if (menuCaps.items && hasPerm('players:inventory')) {
+      items.push({
+        icon: 'pkg',
+        label: '全服发放物品',
+        sub: '向全部在线玩家发放背包物品',
+        arrow: true,
+        run: async () => {
+          const item = await openPrompt({
+            title: '全服发放物品 - 物品 ID',
+            desc: '将向全部在线玩家发放该物品',
+            placeholder: '输入物品 Spawn Name，如 bread, water'
+          });
+          if (!item) return;
+          const amtRaw = await openPrompt({
+            title: `全服发放物品 (${item})`,
+            desc: '输入每位玩家获得的数量',
+            defaultValue: '1',
+            placeholder: '1',
+            chips: [
+              { label: '1', value: '1' },
+              { label: '5', value: '5' },
+              { label: '10', value: '10' },
+              { label: '50', value: '50' }
+            ]
+          });
+          const amount = parseInt(amtRaw || '', 10);
+          if (!amount || amount <= 0) return;
+          postNUI('worldAction', { action: 'giveAllItem', payload: { item, amount } });
+        }
+      });
+    }
     if (hasPerm(['players:edit', 'settings:edit'])) {
       items.push({
         icon: 'trash',
