@@ -150,6 +150,44 @@ ZDM.lib.getTimeProvider = getTimeProvider
 ZDM.lib.weatherCatalog = weatherCatalog
 ZDM.lib.getWorldInfo = getWorldInfo
 
+-- 规范化天气 ID（只接受 weatherCatalog 中的类型），供菜单与面板动作共用
+local function canonicalWeather(raw)
+    local lower = tostring(raw or ''):lower()
+    if lower == '' then return nil end
+    for _, w in ipairs(weatherCatalog()) do
+        if w.id == lower then return lower end
+    end
+    return nil
+end
+
+-- 设置时间：cd_easytime 直接 SetTime；zerodream_weather 需保留当前 day
+local function applyWorldTime(hour, minute)
+    local provider = getTimeProvider()
+    if provider == 'cd_easytime' then
+        return pcall(function() exports.cd_easytime:SetTime(hour, minute) end)
+    elseif provider == 'zerodream_weather' then
+        local okT, t = pcall(function() return exports.zerodream_weather:getTime() end)
+        local day = (okT and type(t) == 'table') and (tonumber(t.day) or 0) or 0
+        return pcall(function() exports.zerodream_weather:setTime(day, hour, minute, 0, 0.0, false) end)
+    end
+    return false, '未检测到 cd_easytime 或 zerodream_weather'
+end
+
+-- 设置天气：cd_easytime 用大写枚举，zerodream_weather 用小写并给一个过渡时长
+local function applyWorldWeather(weather)
+    local provider = getTimeProvider()
+    if provider == 'cd_easytime' then
+        return pcall(function() exports.cd_easytime:SetWeather(weather:upper()) end)
+    elseif provider == 'zerodream_weather' then
+        return pcall(function() exports.zerodream_weather:setWeather(weather, 10.0, false, false) end)
+    end
+    return false, '未检测到 cd_easytime 或 zerodream_weather'
+end
+
+ZDM.lib.canonicalWeather = canonicalWeather
+ZDM.lib.applyWorldTime = applyWorldTime
+ZDM.lib.applyWorldWeather = applyWorldWeather
+
 -- 游戏内快捷菜单的能力声明：前端据此决定显示哪些页签/按钮
 local function menuCapabilities()
     local core = fw.getCore()

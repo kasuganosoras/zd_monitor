@@ -128,6 +128,41 @@ function ZDM.actions.handle(reqId, data)
         return replyAction(reqId, true, 'ok')
     elseif action == 'get_resources_state' then
         return replyAction(reqId, true, json.encode(ZDM.collectResources()))
+    elseif action == 'get_world_info' then
+        local provider = ZDM.lib.getTimeProvider()
+        if not provider then
+            return replyAction(reqId, false, '未检测到 cd_easytime 或 zerodream_weather')
+        end
+        local info = ZDM.lib.getWorldInfo() or {}
+        return replyAction(reqId, true, json.encode({
+            provider = provider,
+            hour = tonumber(info.hour) or 0,
+            minute = tonumber(info.minute) or 0,
+            weather = tostring(info.weather or ''):lower(),
+            frozen = info.frozen == true,
+            weatherTypes = ZDM.lib.weatherCatalog()
+        }))
+    elseif action == 'set_world_time' then
+        local hour = tonumber(data and data.hour)
+        local minute = tonumber(data and data.minute) or 0
+        if not hour or hour < 0 or hour > 23 or minute < 0 or minute > 59 then
+            return replyAction(reqId, false, '时间格式无效：小时 0-23，分钟 0-59')
+        end
+        local ok, err = ZDM.lib.applyWorldTime(math.floor(hour), math.floor(minute))
+        if not ok then
+            return replyAction(reqId, false, '设置时间失败: ' .. tostring(err))
+        end
+        return replyAction(reqId, true, ('已设置时间为 %02d:%02d'):format(math.floor(hour), math.floor(minute)))
+    elseif action == 'set_world_weather' then
+        local weather = ZDM.lib.canonicalWeather(tostring(data and data.weather or ''))
+        if not weather then
+            return replyAction(reqId, false, '未知天气类型')
+        end
+        local ok, err = ZDM.lib.applyWorldWeather(weather)
+        if not ok then
+            return replyAction(reqId, false, '设置天气失败: ' .. tostring(err))
+        end
+        return replyAction(reqId, true, '已切换天气为 ' .. weather)
     elseif action == 'skip_wechat' then
         if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
         ExecuteCommand('skipbind ' .. identifier)

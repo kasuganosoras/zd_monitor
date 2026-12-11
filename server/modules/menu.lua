@@ -203,34 +203,15 @@ end
 --------------------------------------------------------------------------------
 
 local function canonicalWeather(raw)
-    local lower = tostring(raw or ''):lower()
-    if lower == '' then return nil end
-    for _, w in ipairs(ZDM.lib.weatherCatalog()) do
-        if w.id == lower then return lower end
-    end
-    return nil
+    return ZDM.lib.canonicalWeather(raw)
 end
 
 local function applyWorldTime(hour, minute)
-    local provider = ZDM.lib.getTimeProvider()
-    if provider == 'cd_easytime' then
-        return pcall(function() exports.cd_easytime:SetTime(hour, minute) end)
-    elseif provider == 'zerodream_weather' then
-        local okT, t = pcall(function() return exports.zerodream_weather:getTime() end)
-        local day = (okT and type(t) == 'table') and (tonumber(t.day) or 0) or 0
-        return pcall(function() exports.zerodream_weather:setTime(day, hour, minute, 0, 0.0, false) end)
-    end
-    return false, '未检测到 cd_easytime 或 zerodream_weather'
+    return ZDM.lib.applyWorldTime(hour, minute)
 end
 
 local function applyWorldWeather(weather)
-    local provider = ZDM.lib.getTimeProvider()
-    if provider == 'cd_easytime' then
-        return pcall(function() exports.cd_easytime:SetWeather(weather:upper()) end)
-    elseif provider == 'zerodream_weather' then
-        return pcall(function() exports.zerodream_weather:setWeather(weather, 10.0, false, false) end)
-    end
-    return false, '未检测到 cd_easytime 或 zerodream_weather'
+    return ZDM.lib.applyWorldWeather(weather)
 end
 
 -- 先看游戏内 ACE，再回退到面板的 /admin-check
