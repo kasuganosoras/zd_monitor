@@ -64,6 +64,11 @@ local function reviveOrHealTarget(tid)
     TriggerClientEvent('zd:client:heal', tid)
 end
 
+-- 单独补充护甲：复活/治疗不再默认补满护甲，由面板或快捷菜单单独触发
+local function fillArmour(tid)
+    TriggerClientEvent('zd:client:armour', tid)
+end
+
 -- 游戏内通知：不同框架的通知出口不一样，统一收口在这里
 local function notify(src, msg)
     local core = fw.getCore()
@@ -138,5 +143,6 @@ end
 
 ZDM.lib.resolveIdentity = resolveIdentity
 ZDM.lib.reviveOrHealTarget = reviveOrHealTarget
+ZDM.lib.fillArmour = fillArmour
 ZDM.lib.notify = notify
 ZDM.lib.menuCapabilities = menuCapabilities

@@ -3,7 +3,7 @@ game 'gta5'
 
 author 'ZDAdmin'
 description 'ZDAdmin Built-in System Monitor & Quick Admin Menu'
-version '1.0.1'
+version '1.0.2'
 
 ui_page 'nui/index.html'
 
@@ -26,5 +26,6 @@ server_scripts {
 }
 
 client_scripts {
+    'client/cl_noclip.lua',
     'client/cl_main.lua'
 }

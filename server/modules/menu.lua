@@ -28,6 +28,7 @@ local PLAYERS_PERMS = {
     take_item = 'players:inventory',
     revive = 'players:edit',
     heal = 'players:edit',
+    armor = 'players:edit',
     kill = 'players:edit',
     freeze = 'players:edit',
     unfreeze = 'players:edit',
@@ -138,6 +139,24 @@ RegisterNetEvent('zd:server:selfHeal', function()
     end)
 end)
 
+-- NoClip 闪电粒子同步：广播给附近的在线玩家（与 txAdmin 一致）
+RegisterNetEvent('zd:server:ptfxSync', function(nearbyPlayers)
+    local src = source
+    checkAdminAccess(src, function(allowed)
+        if not allowed then return end
+        if type(nearbyPlayers) ~= 'table' then return end
+        local sent = 0
+        for _, id in ipairs(nearbyPlayers) do
+            if sent >= 64 then break end
+            local rid = tonumber(id)
+            if rid and rid > 0 and rid ~= src then
+                TriggerClientEvent('zd:client:showPtfx', rid, src)
+                sent = sent + 1
+            end
+        end
+    end)
+end)
+
 RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, durationMinutes, extraPayload)
     local src = source
     checkAdminAccess(src, function(allowed, perms)
@@ -191,6 +210,9 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
         elseif action == 'heal' then
             ZDM.lib.reviveOrHealTarget(tid)
             TriggerClientEvent('zd:client:notify', src, '已治疗/复活目标玩家')
+        elseif action == 'armor' then
+            ZDM.lib.fillArmour(tid)
+            TriggerClientEvent('zd:client:notify', src, '已补满目标玩家护甲')
         elseif action == 'freeze' then
             STATE.frozenPlayers[tid] = not STATE.frozenPlayers[tid]
             TriggerClientEvent('zd:client:freeze', tid, STATE.frozenPlayers[tid])

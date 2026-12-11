@@ -38,6 +38,126 @@ local menuRight = false
 local spectatingId = nil
 local savedSpectateCoords = nil
 
+-- 管理员权限缓存（快捷菜单打开 / 服务器下发时更新，用于 Insert 快捷键与本地开关权限判断）
+local adminAccess = false
+local menuPerms = {}
+
+local function hasPermission(required)
+    if required == nil or required == '' then return true end
+    if type(menuPerms) ~= 'table' then return false end
+    local mod = tostring(required):match('^([^:]+):')
+    for _, p in ipairs(menuPerms) do
+        if p == '*' or p == required or (mod and p == (mod .. ':*')) then
+            return true
+        end
+    end
+    return false
+end
+
+-- ===== 头顶玩家 ID：1:1 移植 txAdmin resource/menu/client/cl_player_ids.lua =====
+local playerGamerTags = {}
+local playerIdsEnabled = false
+local playerIdsDistance = GetConvarInt('zd_monitor-playerIdDistance', 150)
+
+local GAMER_TAG_COMPONENT = {
+    GamerName = 0,
+    CrewTag = 1,
+    HealthArmour = 2,
+    BigText = 3,
+    AudioIcon = 4,
+    UsingMenu = 5,
+    PassiveMode = 6,
+    WantedStars = 7,
+    Driver = 8,
+    CoDriver = 9,
+    Tagged = 12,
+    GamerNameNearby = 13,
+    Arrow = 14,
+    Packages = 15,
+    InvIfPedIsFollowing = 16,
+    RankText = 17,
+    Typing = 18
+}
+
+local function cleanAllGamerTags()
+    for _, tag in pairs(playerGamerTags) do
+        if IsMpGamerTagActive(tag.gamerTag) then
+            RemoveMpGamerTag(tag.gamerTag)
+        end
+    end
+    playerGamerTags = {}
+end
+
+local function setGamerTag(targetTag, pid)
+    SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.GamerName, 1)
+
+    SetMpGamerTagHealthBarColor(targetTag, 129)
+    SetMpGamerTagAlpha(targetTag, GAMER_TAG_COMPONENT.HealthArmour, 255)
+    SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.HealthArmour, 1)
+
+    SetMpGamerTagAlpha(targetTag, GAMER_TAG_COMPONENT.AudioIcon, 255)
+    if NetworkIsPlayerTalking(pid) then
+        SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.AudioIcon, true)
+        SetMpGamerTagColour(targetTag, GAMER_TAG_COMPONENT.AudioIcon, 12)
+        SetMpGamerTagColour(targetTag, GAMER_TAG_COMPONENT.GamerName, 12)
+    else
+        SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.AudioIcon, false)
+        SetMpGamerTagColour(targetTag, GAMER_TAG_COMPONENT.AudioIcon, 0)
+        SetMpGamerTagColour(targetTag, GAMER_TAG_COMPONENT.GamerName, 0)
+    end
+end
+
+local function clearGamerTag(targetTag)
+    SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.GamerName, 0)
+    SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.HealthArmour, 0)
+    SetMpGamerTagVisibility(targetTag, GAMER_TAG_COMPONENT.AudioIcon, 0)
+end
+
+local function showGamerTags()
+    local curCoords = GetEntityCoords(PlayerPedId())
+    for _, pid in ipairs(GetActivePlayers()) do
+        local targetPed = GetPlayerPed(pid)
+        if targetPed ~= 0 then
+            if
+                not playerGamerTags[pid]
+                or playerGamerTags[pid].ped ~= targetPed
+                or not IsMpGamerTagActive(playerGamerTags[pid].gamerTag)
+            then
+                local playerName = string.sub(GetPlayerName(pid) or 'unknown', 1, 75)
+                local playerStr = '[' .. GetPlayerServerId(pid) .. ']' .. ' ' .. playerName
+                playerGamerTags[pid] = {
+                    gamerTag = CreateFakeMpGamerTag(targetPed, playerStr, false, false, 0),
+                    ped = targetPed
+                }
+            end
+
+            local targetTag = playerGamerTags[pid].gamerTag
+            if #(GetEntityCoords(targetPed) - curCoords) <= playerIdsDistance then
+                setGamerTag(targetTag, pid)
+            else
+                clearGamerTag(targetTag)
+            end
+        end
+    end
+end
+
+function SetPlayerIdsEnabled(enabled)
+    enabled = enabled == true
+    if playerIdsEnabled == enabled then return end
+    playerIdsEnabled = enabled
+    if enabled then
+        CreateThread(function()
+            while playerIdsEnabled do
+                showGamerTags()
+                Wait(250)
+            end
+            cleanAllGamerTags()
+        end)
+    else
+        cleanAllGamerTags()
+    end
+end
+
 local KVP_KEY = 'zd_menu_toggles_v1'
 local TOGGLE_ACTIONS = {
     noclip = true,
@@ -90,15 +210,12 @@ local function applyPersistentToggles(forceReset)
     local pid = PlayerId()
     if ped ~= 0 then
         local inVeh = IsPedInAnyVehicle(ped, false)
-        if noclip then
-            SetEntityCollision(ped, false, false)
-            FreezeEntityPosition(ped, true)
-        elseif forceReset and not inVeh then
+        if forceReset and not inVeh then
             SetEntityCollision(ped, true, true)
             FreezeEntityPosition(ped, false)
         end
-        if noclip or godmode or forceReset then
-            SetEntityInvincible(ped, noclip or godmode)
+        if godmode or forceReset then
+            SetEntityInvincible(ped, godmode)
         end
         if invisible or forceReset then
             SetEntityVisible(ped, not invisible, false)
@@ -135,11 +252,15 @@ local function applyPersistentToggles(forceReset)
 end
 
 local function loadMenuToggles()
+    -- 重生/重连时先强制退出 NoClip，避免相机/冻结状态残留
+    if IsNoClipEnabled() then SetNoClipEnabled(false) end
+    noclip = false
     local raw = GetResourceKvpString(KVP_KEY)
     if not raw or raw == '' then return end
     local ok, saved = pcall(json.decode, raw)
     if not ok or type(saved) ~= 'table' then return end
-    if saved.noclip ~= nil then noclip = saved.noclip == true end
+    -- NoClip 不随 KVP 自动恢复：相机状态无法跨重生保持，旧行为会把玩家冻在原地
+    if saved.noclip ~= nil then noclip = false end
     if saved.godmode ~= nil then godmode = saved.godmode == true end
     if saved.superjump ~= nil then superjump = saved.superjump == true end
     if saved.invisible ~= nil then invisible = saved.invisible == true end
@@ -159,6 +280,7 @@ local function loadMenuToggles()
     if saved.thermalVision ~= nil then thermalVision = saved.thermalVision == true end
     if saved.menuRight ~= nil then menuRight = saved.menuRight == true end
     applyPersistentToggles()
+    SetPlayerIdsEnabled(showIds)
 end
 
 local function resetRuntimeToggles()
@@ -181,11 +303,16 @@ local function resetRuntimeToggles()
     nightVision = false
     thermalVision = false
     menuRight = false
+    SetPlayerIdsEnabled(false)
 end
 
-RegisterNetEvent('zd:client:applySavedToggles', function(allowed, _perms)
+RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
+    adminAccess = allowed == true
+    menuPerms = type(perms) == 'table' and perms or {}
     if not allowed then
+        if IsNoClipEnabled() then SetNoClipEnabled(false) end
         local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
+        noclip = false
         resetRuntimeToggles()
         if hadActive then
             applyPersistentToggles(true)
@@ -243,6 +370,8 @@ RegisterNetEvent('zd:client:warn', function(author, reason)
 end)
 
 RegisterNetEvent('zd:client:openMenu', function(data)
+    adminAccess = true
+    menuPerms = type(data.perms) == 'table' and data.perms or {}
     menuOpen = true
     nuiTyping = false
     cursorEnabled = false
@@ -352,17 +481,46 @@ RegisterNUICallback('refreshPlayers', function(_, cb)
     cb('ok')
 end)
 
+local function toggleNoClipSelf(silent)
+    if not adminAccess then
+        if not silent then notify('没有权限使用 NoClip') end
+        return
+    end
+    if not hasPermission('players:edit') then
+        if not silent then notify('权限不足，无法使用 NoClip') end
+        return
+    end
+    local nextState = not IsNoClipEnabled()
+    SetNoClipEnabled(nextState)
+    noclip = nextState
+    notify('NoClip（自由视角）: ' .. (nextState and '开启' or '关闭'))
+
+    -- txAdmin 同款闪电粒子：本地播放，并同步给附近的玩家
+    CreatePlayerModePtfxLoop(PlayerPedId())
+    local nearby = {}
+    for _, player in ipairs(GetActivePlayers()) do
+        if player ~= PlayerId() then
+            nearby[#nearby + 1] = GetPlayerServerId(player)
+        end
+    end
+    TriggerServerEvent('zd:server:ptfxSync', nearby)
+end
+
+RegisterCommand('zd:noclip', function()
+    if IsNuiFocused() or menuOpen or nuiTyping then return end
+    if not adminAccess then return end
+    toggleNoClipSelf(true)
+end, false)
+
+RegisterKeyMapping('zd:noclip', 'ZDAdmin NoClip 开关', 'keyboard', 'INSERT')
+
 RegisterNUICallback('selfAction', function(data, cb)
     local act = data.action
     local ped = PlayerPedId()
     local inVehOverride = nil
 
     if act == 'noclip' then
-        noclip = not noclip
-        SetEntityCollision(ped, not noclip, not noclip)
-        FreezeEntityPosition(ped, noclip)
-        SetEntityInvincible(ped, noclip or godmode)
-        notify('NoClip: ' .. (noclip and '开启' or '关闭'))
+        toggleNoClipSelf(false)
     elseif act == 'godmode' then
         godmode = not godmode
         SetEntityInvincible(ped, godmode or noclip)
@@ -376,6 +534,7 @@ RegisterNUICallback('selfAction', function(data, cb)
         notify('隐身模式: ' .. (invisible and '开启' or '关闭'))
     elseif act == 'showIds' then
         showIds = not showIds
+        SetPlayerIdsEnabled(showIds)
         notify('头顶玩家 ID: ' .. (showIds and '开启' or '关闭'))
     elseif act == 'unlimitedStamina' then
         unlimitedStamina = not unlimitedStamina
@@ -417,10 +576,12 @@ RegisterNUICallback('selfAction', function(data, cb)
             NetworkResurrectLocalPlayer(c.x, c.y, c.z, GetEntityHeading(ped), true, false)
         end
         SetEntityHealth(ped, GetEntityMaxHealth(ped))
-        SetPedArmour(ped, 100)
         ClearPedBloodDamage(ped)
         ResetPedVisibleDamage(ped)
-        notify('已恢复满血与护甲')
+        notify('已治疗满血（护甲需单独补充）')
+    elseif act == 'armour' then
+        SetPedArmour(ped, 100)
+        notify('已补满护甲')
     elseif act == 'cleanPlayer' then
         ClearPedBloodDamage(ped)
         ResetPedVisibleDamage(ped)
@@ -1235,11 +1396,16 @@ RegisterNetEvent('zd:client:heal', function()
     if IsEntityDead(ped) then
         local c = GetEntityCoords(ped)
         NetworkResurrectLocalPlayer(c.x, c.y, c.z, GetEntityHeading(ped), true, false)
+        ped = PlayerPedId()
     end
     SetEntityHealth(ped, GetEntityMaxHealth(ped))
-    SetPedArmour(ped, 100)
     ClearPedBloodDamage(ped)
     ResetPedVisibleDamage(ped)
+end)
+
+RegisterNetEvent('zd:client:armour', function()
+    local ped = PlayerPedId()
+    SetPedArmour(ped, 100)
 end)
 
 RegisterNetEvent('zd:client:freeze', function(state)
@@ -1298,24 +1464,10 @@ RegisterNetEvent('zd:client:spectate', function(tid, x, y, z)
     end
 end)
 
--- NoClip / SuperJump 主循环
+-- NoClip 已迁移到 client/cl_noclip.lua（txAdmin freecam 1:1 移植）；这里只保留 SuperJump
 CreateThread(function()
     while true do
-        if noclip then
-            local ped = PlayerPedId()
-            local ent = IsPedInAnyVehicle(ped, false) and GetVehiclePedIsIn(ped, false) or ped
-            local camRot = GetGameplayCamRot(2)
-            local radX = math.rad(camRot.x)
-            local radZ = math.rad(camRot.z)
-            local dir = vector3(-math.sin(radZ) * math.cos(radX), math.cos(radZ) * math.cos(radX), math.sin(radX))
-            local speed = IsControlPressed(0, 21) and 3.5 or (IsControlPressed(0, 36) and 0.35 or 1.2)
-            local pos = GetEntityCoords(ent)
-            if IsControlPressed(0, 32) then pos = pos + dir * speed end
-            if IsControlPressed(0, 33) then pos = pos - dir * speed end
-            SetEntityCoordsNoOffset(ent, pos.x, pos.y, pos.z, true, true, true)
-            SetEntityHeading(ent, camRot.z)
-            Wait(0)
-        elseif superjump then
+        if superjump then
             SetSuperJumpThisFrame(PlayerId())
             Wait(0)
         else
@@ -1371,37 +1523,7 @@ CreateThread(function()
     end
 end)
 
--- 头顶玩家 ID 显示循环
-CreateThread(function()
-    while true do
-        if showIds then
-            local myCoords = GetEntityCoords(PlayerPedId())
-            for _, pid in ipairs(GetActivePlayers()) do
-                local tPed = GetPlayerPed(pid)
-                if tPed ~= 0 then
-                    local tc = GetEntityCoords(tPed)
-                    if #(myCoords - tc) < 80.0 then
-                        local onScreen, sx, sy = World3dToScreen2d(tc.x, tc.y, tc.z + 1.05)
-                        if onScreen then
-                            SetTextScale(0.32, 0.32)
-                            SetTextFont(0)
-                            SetTextProportional(1)
-                            SetTextColour(255, 255, 255, 230)
-                            SetTextOutline()
-                            SetTextCentre(true)
-                            SetTextEntry('STRING')
-                            AddTextComponentString(('[%d] %s'):format(GetPlayerServerId(pid), GetPlayerName(pid)))
-                            DrawText(sx, sy)
-                        end
-                    end
-                end
-            end
-            Wait(0)
-        else
-            Wait(300)
-        end
-    end
-end)
+-- 头顶玩家 ID 改用 MP GamerTag（带血/护甲条），线程由 SetPlayerIdsEnabled 管理
 
 -- 合并自 zerodream_adminapi：客户端远程操作执行
 RegisterNetEvent('zd_monitor:clientAction', function(action, data)
@@ -1449,6 +1571,8 @@ RegisterNetEvent('zd_monitor:clientAction', function(action, data)
                 SetVehicleDirtLevel(veh, 0.0)
             end
         end
+    elseif action == 'armour' then
+        SetPedArmour(ped, 100)
     elseif action == 'set_status' or action == 'add_status' or action == 'remove_status' then
         local statusType = tostring(data and data.status or '')
         local val = tonumber(data and data.value or 0) or 0

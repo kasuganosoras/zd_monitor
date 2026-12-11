@@ -668,7 +668,8 @@ function getMenuSpec(id) {
       breadcrumb: `[${p.id}] ${p.name || ''} › 角色与载具控制`,
       items: [
         { icon: 'heart', label: '复活玩家 (Revive)', run: () => send('revive') },
-        { icon: 'heart', label: '治疗并回满状态 (Heal)', run: () => send('heal') },
+        { icon: 'heart', label: '治疗满血 (Heal)', run: () => send('heal') },
+        { icon: 'shield', label: '补满护甲 (Armor)', run: () => send('armor') },
         { icon: 'snowflake', label: '冻结玩家 (Freeze)', run: () => send('freeze') },
         { icon: 'snowflake', label: '解除冻结 (Unfreeze)', run: () => send('unfreeze') },
         { icon: 'shield', label: '开启无敌 (Godmode)', run: () => send('godmode') },
@@ -735,7 +736,7 @@ function getMenuSpec(id) {
 
   if (id === 'playerOpts') {
     const items = [
-      { icon: 'wind', label: 'NoClip 穿墙飞行', toggle: 'noclip', run: () => toggleSelf('noclip') },
+      { icon: 'wind', label: 'NoClip 自由飞行（Insert）', toggle: 'noclip', run: () => toggleSelf('noclip') },
       { icon: 'shield', label: '神仙模式 (无敌)', toggle: 'godmode', run: () => toggleSelf('godmode') },
       { icon: 'zap', label: '无限体力', toggle: 'unlimitedStamina', run: () => toggleSelf('unlimitedStamina') },
       { icon: 'navigation', label: '快速奔跑', toggle: 'fastRun', run: () => toggleSelf('fastRun') },
@@ -747,7 +748,8 @@ function getMenuSpec(id) {
       { icon: 'shield', label: '防甩飞 / 留在载具内', toggle: 'stayInVehicle', run: () => toggleSelf('stayInVehicle') },
       { icon: 'eyeOff', label: '隐身模式', toggle: 'invisible', run: () => toggleSelf('invisible') },
       { icon: 'tag', label: '显示头顶玩家 ID', toggle: 'showIds', run: () => toggleSelf('showIds') },
-      { icon: 'heart', label: '恢复满血与护甲', run: () => postNUI('selfAction', { action: 'heal' }) },
+      { icon: 'heart', label: '治疗满血', run: () => postNUI('selfAction', { action: 'heal' }) },
+      { icon: 'shield', label: '补满护甲', run: () => postNUI('selfAction', { action: 'armour' }) },
       { icon: 'sparkles', label: '清洁人物外观', run: () => postNUI('selfAction', { action: 'cleanPlayer' }) },
       { icon: 'mapPin', label: '传送到地图标记点', run: () => postNUI('selfAction', { action: 'tpWaypoint' }) },
       {

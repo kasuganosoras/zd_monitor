@@ -527,6 +527,9 @@ function ZDM.actions.handle(reqId, data)
         reviveOrHealTarget(src)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         return replyAction(reqId, true, '已执行治疗/复活指令')
+    elseif action == 'armor' then
+        ZDM.lib.fillArmour(src)
+        return replyAction(reqId, true, '已补满护甲')
     elseif action == 'screenshot' then
         if GetResourceState('screenshot-basic') ~= 'started' then
             return replyAction(reqId, false, '服务端未启动 screenshot-basic 资源')
