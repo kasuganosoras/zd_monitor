@@ -774,19 +774,37 @@ RegisterNUICallback('selfAction', function(data, cb)
         local veh = GetVehiclePedIsIn(ped, false)
         if veh ~= 0 then
             local doorIdx = tonumber(data.door)
+            -- 损坏 / 脱落的车门角度不可靠（常常停在 1.0），若参与判断会让
+            -- 「全部开/关」永远判定为需要关闭，导致其他车门都打不开。
+            local function doorBroken(i)
+                local d = IsVehicleDoorDamaged(veh, i)
+                return d == true or d == 1
+            end
+            local function doorOpened(i)
+                return GetVehicleDoorAngleRatio(veh, i) > 0.1
+            end
             if doorIdx == -1 then
                 local anyOpen = false
                 for i = 0, 5 do
-                    if GetVehicleDoorAngleRatio(veh, i) > 0.1 then anyOpen = true break end
+                    if not doorBroken(i) and doorOpened(i) then
+                        anyOpen = true
+                        break
+                    end
                 end
                 for i = 0, 5 do
-                    if anyOpen then SetVehicleDoorShut(veh, i, false) else SetVehicleDoorOpen(veh, i, false, false) end
+                    if anyOpen then
+                        pcall(SetVehicleDoorShut, veh, i, false)
+                    else
+                        -- 逐个 pcall：单个损坏车门报错不会中断其他车门
+                        pcall(SetVehicleDoorOpen, veh, i, false, false)
+                    end
                 end
             elseif doorIdx ~= nil then
-                if GetVehicleDoorAngleRatio(veh, doorIdx) > 0.1 then
-                    SetVehicleDoorShut(veh, doorIdx, false)
+                local opened = (not doorBroken(doorIdx)) and doorOpened(doorIdx)
+                if opened then
+                    pcall(SetVehicleDoorShut, veh, doorIdx, false)
                 else
-                    SetVehicleDoorOpen(veh, doorIdx, false, false)
+                    pcall(SetVehicleDoorOpen, veh, doorIdx, false, false)
                 end
             end
         else
