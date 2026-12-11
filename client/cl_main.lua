@@ -444,9 +444,13 @@ RegisterNUICallback('setTyping', function(data, cb)
     cb('ok')
 end)
 
-RegisterNUICallback('toggleCursor', function(_, cb)
+RegisterNUICallback('toggleCursor', function(data, cb)
     if menuOpen then
-        cursorEnabled = not cursorEnabled
+        if data and data.set ~= nil then
+            cursorEnabled = data.set == true
+        else
+            cursorEnabled = not cursorEnabled
+        end
         applyMenuFocus()
     end
     cb({ enabled = cursorEnabled })

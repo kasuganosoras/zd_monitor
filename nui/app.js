@@ -68,8 +68,24 @@ const logoFallback = document.getElementById('server-logo-fallback');
 const keybindHints = document.getElementById('keybind-hints');
 const menuVersionEl = document.getElementById('menu-version');
 
+// 宽屏玩家总览
+const rosterView = document.getElementById('roster-view');
+const rosterGrid = document.getElementById('roster-grid');
+const rosterCountEl = document.getElementById('roster-count');
+const rosterSearchEl = document.getElementById('roster-search');
+const rosterRefreshBtn = document.getElementById('roster-refresh');
+const rosterBackBtn = document.getElementById('roster-back');
+const rosterUpdatedEl = document.getElementById('roster-updated');
+const rosterModalEl = document.getElementById('roster-modal');
+const rosterModalActionsEl = document.getElementById('roster-modal-actions');
+const rosterModalNameEl = document.getElementById('roster-modal-name');
+const rosterModalMetaEl = document.getElementById('roster-modal-meta');
+const rosterModalAvatarEl = document.getElementById('roster-modal-avatar');
+const rosterModalCloseBtn = document.getElementById('roster-modal-close');
+
 if (logoFallback) logoFallback.innerHTML = lucideSvg('server');
 if (refreshBtn) refreshBtn.innerHTML = lucideSvg('rotateCw');
+if (rosterRefreshBtn) rosterRefreshBtn.innerHTML = lucideSvg('rotateCw');
 
 if (logoImg) {
   logoImg.addEventListener('load', () => {
@@ -120,6 +136,9 @@ let menuState = {
 };
 let myServerId = null;
 let selectedPlayer = null;
+let rosterOpen = false;
+let rosterQuery = '';
+let rosterModalPlayer = null;
 let vehModInfo = null;
 let vehInVehicle = false;
 let webLoaded = false;
@@ -326,6 +345,10 @@ function popMenu() {
 
 function closeMenu() {
   stopKeyRepeat();
+  if (rosterOpen) {
+    resetRosterUI();
+    postNUI('toggleCursor', { set: false });
+  }
   if (keybindHints) keybindHints.classList.add('hidden');
   if (panel) panel.classList.remove('cursor-active');
   if (!panel || panel.classList.contains('hidden')) return;
@@ -517,16 +540,16 @@ function getMenuSpec(id) {
       }
     }
     if (menuCaps.money && hasPerm('players:edit')) {
-      items.push({ icon: 'wallet', label: '资金与账户管理', arrow: true, run: () => pushMenu('playerMoney') });
+      items.push({ icon: 'wallet', label: '资金与账户管理', arrow: true, wide: 'menu', run: () => pushMenu('playerMoney') });
     }
     if (menuCaps.items && hasPerm('players:inventory')) {
-      items.push({ icon: 'pkg', label: '背包物品管理', arrow: true, run: () => pushMenu('playerItems') });
+      items.push({ icon: 'pkg', label: '背包物品管理', arrow: true, wide: 'menu', run: () => pushMenu('playerItems') });
     }
     if (hasPerm('players:edit')) {
-      items.push({ icon: 'user', label: '角色与载具控制', arrow: true, run: () => pushMenu('playerCharVeh') });
+      items.push({ icon: 'user', label: '角色与载具控制', arrow: true, wide: 'menu', run: () => pushMenu('playerCharVeh') });
     }
     if ((menuCaps.wechat || menuCaps.welcome || menuCaps.status) && hasPerm('players:edit')) {
-      items.push({ icon: 'sparkles', label: '框架扩展功能', arrow: true, run: () => pushMenu('playerExt') });
+      items.push({ icon: 'sparkles', label: '框架扩展功能', arrow: true, wide: 'menu', run: () => pushMenu('playerExt') });
     }
     if (hasPerm('players:ban')) {
       items.push(
@@ -1373,9 +1396,204 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ──────────────────────────────────────────────────────────
+// 宽屏在线玩家总览（Tab 切换，自动启用鼠标）
+// ──────────────────────────────────────────────────────────
+function rosterInitial(name) {
+  const s = String(name || '').trim();
+  return s ? s.charAt(0).toUpperCase() : '#';
+}
+
+function rosterHealthPercent(p) {
+  const max = Number(p && p.max_health) > 0 ? Number(p.max_health) : 200;
+  const hp = Number(p && p.health) || 0;
+  return Math.max(0, Math.min(100, Math.round((hp / max) * 100)));
+}
+
+function rosterPingClass(ping) {
+  const v = Number(ping) || 0;
+  if (v <= 60) return 'good';
+  if (v <= 130) return 'ok';
+  return 'bad';
+}
+
+function rosterClock() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function rosterMatches(p, q) {
+  if (!q) return true;
+  return String(p.id).includes(q) || String(p.name || '').toLowerCase().includes(q);
+}
+
+function renderRoster() {
+  if (!rosterGrid) return;
+  const q = String(rosterQuery || '').toLowerCase().trim();
+  const all = cachedPlayers || [];
+  const list = all.filter((p) => rosterMatches(p, q));
+  rosterGrid.innerHTML = '';
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'roster-empty';
+    empty.textContent = q ? '没有匹配的在线玩家' : '当前没有在线玩家';
+    rosterGrid.appendChild(empty);
+  } else {
+    for (const p of list) {
+      const isSelf = myServerId !== null && Number(p.id) === Number(myServerId);
+      const hp = rosterHealthPercent(p);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'roster-card' + (isSelf ? ' me' : '') + (hp <= 25 ? ' critical' : '');
+      card.dataset.rosterPlayer = String(p.id);
+      card.innerHTML = `
+        <div class="roster-card-top">
+          <span class="roster-avatar">${escapeHtml(rosterInitial(p.name))}</span>
+          <span class="roster-ident">
+            <span class="roster-name"><span class="roster-name-text">${escapeHtml(p.name || `ID ${p.id}`)}</span>${isSelf ? '<span class="roster-self">我</span>' : ''}</span>
+            <span class="roster-meta">
+              <span class="roster-id">#${escapeHtml(p.id)}</span>
+              <span class="roster-ping ${rosterPingClass(p.ping)}">${Number(p.ping) || 0} ms</span>
+            </span>
+          </span>
+          <span class="roster-card-arrow">${lucideSvg('chevronRight')}</span>
+        </div>
+        <div class="roster-card-bottom">
+          ${p.inVehicle ? `<span class="roster-badge">${lucideSvg('car')}驾车中</span>` : '<span class="roster-badge ghost">步行</span>'}
+          <span class="roster-hp-wrap" title="生命值 ${hp}%">
+            <span class="roster-hp${hp <= 25 ? ' low' : ''}"><i style="width:${hp}%"></i></span>
+            <span class="roster-hp-text">${hp}%</span>
+          </span>
+        </div>
+      `;
+      rosterGrid.appendChild(card);
+    }
+  }
+  if (rosterCountEl) rosterCountEl.textContent = q ? `${list.length} / ${all.length}` : String(all.length);
+  if (rosterUpdatedEl) rosterUpdatedEl.textContent = `${rosterClock()} 更新`;
+}
+
+function resetRosterUI() {
+  rosterOpen = false;
+  rosterQuery = '';
+  if (rosterSearchEl) {
+    rosterSearchEl.value = '';
+    rosterSearchEl.blur();
+  }
+  if (rosterView) rosterView.classList.add('hidden');
+  closeRosterModal();
+  if (panel) panel.classList.remove('roster-active');
+}
+
+function openRoster() {
+  if (!panel || panel.classList.contains('hidden') || !rosterView) return;
+  if (rosterModalEl) rosterModalEl.classList.add('hidden');
+  rosterModalPlayer = null;
+  rosterOpen = true;
+  rosterQuery = '';
+  if (rosterSearchEl) rosterSearchEl.value = '';
+  stopKeyRepeat();
+  postNUI('setTyping', { typing: false });
+  postNUI('toggleCursor', { set: true });
+  rosterView.classList.remove('hidden');
+  if (keybindHints) keybindHints.classList.add('hidden');
+  panel.classList.add('roster-active');
+  renderRoster();
+  if (rosterSearchEl) {
+    setTimeout(() => {
+      if (rosterOpen && document.activeElement !== rosterSearchEl) rosterSearchEl.focus();
+    }, 30);
+  }
+}
+
+function exitRoster() {
+  if (!rosterOpen) return;
+  resetRosterUI();
+  postNUI('toggleCursor', { set: false });
+  if (keybindHints && panel && !panel.classList.contains('hidden')) keybindHints.classList.remove('hidden');
+  if (panel) panel.focus();
+  renderMenu();
+}
+
+function closeRosterModal() {
+  rosterModalPlayer = null;
+  if (rosterModalEl) rosterModalEl.classList.add('hidden');
+}
+
+function openRosterModal(player) {
+  if (!player || !rosterModalEl) return;
+  selectedPlayer = player;
+  rosterModalPlayer = player;
+  const items = (getMenuSpec('playerActions').items || []).slice();
+  if (rosterModalAvatarEl) rosterModalAvatarEl.textContent = rosterInitial(player.name);
+  if (rosterModalNameEl) rosterModalNameEl.textContent = player.name || `ID ${player.id}`;
+  if (rosterModalMetaEl) {
+    rosterModalMetaEl.innerHTML = `<span class="roster-id">#${escapeHtml(player.id)}</span><span class="roster-dot">·</span><span class="roster-ping ${rosterPingClass(player.ping)}">${Number(player.ping) || 0} ms</span>${player.inVehicle ? '<span class="roster-dot">·</span><span>驾车中</span>' : ''}`;
+  }
+  if (rosterModalActionsEl) {
+    rosterModalActionsEl.innerHTML = '';
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'roster-empty';
+      empty.textContent = '当前没有可用的快捷操作';
+      rosterModalActionsEl.appendChild(empty);
+    }
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'roster-action' + (item.danger ? ' danger' : '');
+      btn.innerHTML = `
+        <span class="roster-action-icon">${lucideSvg(item.icon)}</span>
+        <span class="roster-action-label">${escapeHtml(item.label)}</span>
+        ${item.arrow ? `<span class="roster-action-arrow">${lucideSvg('chevronRight')}</span>` : ''}
+      `;
+      btn.addEventListener('click', () => {
+        closeRosterModal();
+        if (item.wide === 'menu') {
+          exitRoster();
+          if (item.run) item.run();
+          return;
+        }
+        if (item.run) item.run();
+        else if (item.step) item.step(1);
+        // 执行直接动作后回到普通菜单，恢复游戏输入
+        exitRoster();
+      });
+      rosterModalActionsEl.appendChild(btn);
+    }
+  }
+  rosterModalEl.classList.remove('hidden');
+}
+
+if (rosterGrid) {
+  rosterGrid.addEventListener('click', (e) => {
+    const card = e.target && e.target.closest ? e.target.closest('[data-roster-player]') : null;
+    if (!card) return;
+    const id = Number(card.dataset.rosterPlayer);
+    const player = (cachedPlayers || []).find((p) => Number(p.id) === id);
+    if (player) openRosterModal(player);
+  });
+}
+if (rosterSearchEl) {
+  rosterSearchEl.addEventListener('input', () => {
+    rosterQuery = rosterSearchEl.value || '';
+    renderRoster();
+  });
+}
+if (rosterRefreshBtn) rosterRefreshBtn.addEventListener('click', () => postNUI('refreshPlayers'));
+if (rosterBackBtn) rosterBackBtn.addEventListener('click', exitRoster);
+if (rosterModalCloseBtn) rosterModalCloseBtn.addEventListener('click', closeRosterModal);
+if (rosterModalEl) {
+  rosterModalEl.addEventListener('click', (e) => {
+    if (e.target === rosterModalEl) closeRosterModal();
+  });
+}
+
 window.addEventListener('message', (ev) => {
   const d = ev.data || {};
   if (d.type === 'open') {
+    resetRosterUI();
     panel.classList.remove('hidden');
     panel.classList.remove('cursor-active');
     if (keybindHints) keybindHints.classList.remove('hidden');
@@ -1398,6 +1616,7 @@ window.addEventListener('message', (ev) => {
     panel.focus();
   } else if (d.type === 'players') {
     cachedPlayers = d.players || [];
+    if (rosterOpen) renderRoster();
     if (currentNode().id === 'players' || currentNode().id === 'root') {
       renderMenu();
     }
@@ -1424,6 +1643,7 @@ window.addEventListener('message', (ev) => {
   } else if (d.type === 'cursorState') {
     if (panel) panel.classList.toggle('cursor-active', Boolean(d.enabled));
   } else if (d.type === 'closeMenu') {
+    resetRosterUI();
     if (panel) {
       panel.classList.add('hidden');
       panel.classList.remove('cursor-active');
@@ -1501,6 +1721,24 @@ document.addEventListener('keyup', (e) => {
 // 仅使用方向键、Enter、Backspace、ESC 导航（不占用 WASD，方便边走路/开车边操作菜单）
 document.addEventListener('keydown', (e) => {
   if (!promptOverlay.classList.contains('hidden')) return;
+
+  if (e.key === 'Tab') {
+    if (!panel || panel.classList.contains('hidden')) return;
+    if (webOverlay && !webOverlay.classList.contains('hidden')) return;
+    e.preventDefault();
+    if (rosterOpen) exitRoster();
+    else openRoster();
+    return;
+  }
+
+  if (rosterOpen) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (rosterModalEl && !rosterModalEl.classList.contains('hidden')) closeRosterModal();
+      else closeMenu();
+    }
+    return;
+  }
 
   if (e.key === 'Escape') {
     if (webOverlay && !webOverlay.classList.contains('hidden')) {
