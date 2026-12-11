@@ -1461,7 +1461,7 @@ function renderRoster() {
         </div>
         <div class="roster-card-bottom">
           ${p.inVehicle ? `<span class="roster-badge">${lucideSvg('car')}驾车中</span>` : '<span class="roster-badge ghost">步行</span>'}
-          <span class="roster-hp-wrap" title="生命值 ${hp}%">
+          <span class="roster-hp-wrap" data-tip="生命值 ${hp}%">
             <span class="roster-hp${hp <= 25 ? ' low' : ''}"><i style="width:${hp}%"></i></span>
             <span class="roster-hp-text">${hp}%</span>
           </span>
@@ -1817,3 +1817,77 @@ document.addEventListener('keydown', (e) => {
     searchEl.focus();
   }
 });
+
+// ──────────────────────────────────────────────────────────
+// 自实现 tooltip：原生 title 属性在 FiveM NUI（CEF）里不会渲染
+// 使用 data-tip 属性，鼠标悬停 / 键盘聚焦时显示
+// ──────────────────────────────────────────────────────────
+(function initZDTooltip() {
+  const tip = document.getElementById('zd-tooltip');
+  if (!tip) return;
+  let showTimer = null;
+  let current = null;
+
+  function clearTimer() {
+    if (showTimer) {
+      clearTimeout(showTimer);
+      showTimer = null;
+    }
+  }
+
+  function hide() {
+    clearTimer();
+    current = null;
+    tip.classList.add('hidden');
+  }
+
+  function place(el) {
+    const rect = el.getBoundingClientRect();
+    const viewportW = window.innerWidth || 1024;
+    const above = rect.top > 44;
+    const left = Math.max(80, Math.min(viewportW - 80, rect.left + rect.width / 2));
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(above ? rect.top - 8 : rect.bottom + 8) + 'px';
+    tip.style.transform = 'translate(-50%, ' + (above ? '-100%' : '0') + ')';
+  }
+
+  function show(el) {
+    const text = el.getAttribute('data-tip');
+    if (!text) return;
+    tip.textContent = text;
+    place(el);
+    tip.classList.remove('hidden');
+  }
+
+  function tipTarget(node) {
+    return node && node.closest ? node.closest('[data-tip]') : null;
+  }
+
+  document.addEventListener('mouseover', (e) => {
+    const el = tipTarget(e.target);
+    if (!el || el === current) return;
+    current = el;
+    clearTimer();
+    showTimer = setTimeout(() => show(el), 120);
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    const el = tipTarget(e.target);
+    if (!el || el !== current) return;
+    const to = e.relatedTarget;
+    if (to && el.contains(to)) return;
+    hide();
+  });
+
+  document.addEventListener('focusin', (e) => {
+    const el = tipTarget(e.target);
+    if (!el) return;
+    current = el;
+    clearTimer();
+    show(el);
+  });
+
+  document.addEventListener('focusout', hide);
+  window.addEventListener('scroll', hide, true);
+  window.addEventListener('blur', hide);
+})();

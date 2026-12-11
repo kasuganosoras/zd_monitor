@@ -51,7 +51,7 @@
     <!-- 玩家列表搜索栏（仅在在线玩家子菜单显示） -->
     <div id="players-search-wrap" class="vm-search-bar hidden">
       <input id="player-search" placeholder="搜索玩家名称或 ID (按 / 聚焦)..." autocomplete="off" />
-      <button id="btn-refresh-players" class="vm-icon-btn" title="刷新玩家列表"></button>
+      <button id="btn-refresh-players" class="vm-icon-btn" data-tip="刷新玩家列表"></button>
     </div>
 
     <!-- 统一菜单列表容器 -->
@@ -79,7 +79,7 @@
           <div class="roster-search">
             <input id="roster-search" placeholder="搜索名称 / ID / ping" autocomplete="off" />
           </div>
-          <button id="roster-refresh" class="roster-icon-btn" title="刷新玩家列表"></button>
+          <button id="roster-refresh" class="roster-icon-btn" data-tip="刷新玩家列表"></button>
           <button id="roster-back" class="roster-back-btn"><kbd>Tab</kbd> 返回菜单</button>
         </div>
       </header>
@@ -102,7 +102,7 @@
           <div class="roster-modal-name" id="roster-modal-name"></div>
           <div class="roster-modal-meta" id="roster-modal-meta"></div>
         </div>
-        <button id="roster-modal-close" class="roster-icon-btn" title="关闭">✕</button>
+        <button id="roster-modal-close" class="roster-icon-btn" data-tip="关闭">✕</button>
       </div>
       <div id="roster-modal-actions" class="roster-modal-actions"></div>
     </div>
@@ -148,6 +148,9 @@
       </div>
     </div>
   </div>
+
+  <!-- 自实现 tooltip（原生 title 在 NUI 不显示） -->
+  <div id="zd-tooltip" class="hidden"></div>
 
   <script src="app.js"></script>
 </body>
