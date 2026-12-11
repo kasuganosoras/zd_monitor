@@ -621,5 +621,10 @@ function ZDM.actions.handle(reqId, data)
         return replyAction(reqId, true, '已踢出该玩家')
     end
 
+    -- 交给其它资源通过 exports.zd_monitor:RegisterAction 注册的处理器
+    if ZDM.actions.handleExternal and ZDM.actions.handleExternal(reqId, data) then
+        return
+    end
+
     return replyAction(reqId, false, '未知操作: ' .. action)
 end

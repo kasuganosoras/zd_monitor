@@ -70,21 +70,64 @@ end
 ZDM.post = postIntercom
 
 -- 回复面板动作。reqId 为函数时走游戏内回调（zd:server:playerAction 的转发场景）。
-local function replyAction(reqId, ok, msg)
+-- extra 为可选的结构化数据，会原样随 data 字段回传面板。
+local function replyAction(reqId, ok, msg, extra)
     if type(reqId) == 'function' then
         reqId(ok, msg)
         return
     end
     if reqId and reqId ~= '' then
-        postIntercom('/action-result', {
+        local payload = {
             req_id = reqId,
             success = ok and true or false,
             message = tostring(msg or '')
-        })
+        }
+        if type(extra) == 'table' then
+            payload.data = extra
+        end
+        postIntercom('/action-result', payload)
     end
 end
 
 ZDM.reply = replyAction
+
+--------------------------------------------------------------------------------
+-- 扩展动作注册（通用接口，不含任何具体业务逻辑）
+--
+-- 其它资源可以在自己启动后调用：
+--   exports.zd_monitor:RegisterAction('动作名', function(reqId, data) ... end)
+--   exports.zd_monitor:ReplyAction(reqId, true, 'ok', { 任意结构化数据 })
+-- 未注册的动作仍由 actions.lua 的默认分支处理。
+--------------------------------------------------------------------------------
+
+local externalActions = {}
+
+function ZDM.registerAction(name, handler)
+    name = tostring(name or '')
+    if name == '' or type(handler) ~= 'function' then
+        return false
+    end
+    externalActions[name] = handler
+    return true
+end
+
+-- 尝试用外部注册的处理器执行动作；返回 true 表示已接管
+function ZDM.actions.handleExternal(reqId, data)
+    local action = type(data) == 'table' and tostring(data.action or '') or ''
+    local handler = externalActions[action]
+    if not handler then
+        return false
+    end
+    local ok, err = pcall(handler, reqId, data)
+    if not ok then
+        log('^1扩展动作执行异常: ' .. tostring(err) .. '^7')
+        replyAction(reqId, false, '执行异常: ' .. tostring(err))
+    end
+    return true
+end
+
+exports('RegisterAction', ZDM.registerAction)
+exports('ReplyAction', replyAction)
 
 --------------------------------------------------------------------------------
 -- 框架探针（缓存，避免每帧 pcall exports）
