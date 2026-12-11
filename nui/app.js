@@ -1283,7 +1283,7 @@ function getMenuSpec(id) {
     return {
       breadcrumb: '载具相关选项 › 车门控制',
       items: [
-        { icon: 'doorOpen', label: '打开 / 关闭全部车门', run: () => postNUI('selfAction', { action: 'toggleDoor', door: -1 }) },
+        { icon: 'doorOpen', label: '全部车门开 / 关（空格）', run: () => postNUI('selfAction', { action: 'toggleDoor', door: -1 }) },
         { icon: 'doorOpen', label: '切换引擎盖 (Hood)', run: () => postNUI('selfAction', { action: 'toggleDoor', door: 4 }) },
         { icon: 'doorOpen', label: '切换后备箱 (Trunk)', run: () => postNUI('selfAction', { action: 'toggleDoor', door: 5 }) },
         { icon: 'doorOpen', label: '切换主驾驶门 (Front Left)', run: () => postNUI('selfAction', { action: 'toggleDoor', door: 0 }) },
@@ -1936,6 +1936,10 @@ document.addEventListener('keyup', (e) => {
 });
 
 // 仅使用方向键、Enter、Backspace、ESC 导航（不占用 WASD，方便边走路/开车边操作菜单）
+function isVehicleMenuNode(id) {
+  return id === 'vehicleOpts' || id === 'vehicleDoors' || String(id || '').startsWith('veh');
+}
+
 document.addEventListener('keydown', (e) => {
   if (!promptOverlay.classList.contains('hidden')) return;
 
@@ -1969,6 +1973,15 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (panel.classList.contains('hidden')) return;
+
+  // 车辆菜单内按空格快开/快关全部车门
+  if (e.key === ' ' || e.code === 'Space') {
+    if (isVehicleMenuNode(currentNode().id)) {
+      e.preventDefault();
+      if (!e.repeat) postNUI('selfAction', { action: 'toggleDoor', door: -1 });
+    }
+    return;
+  }
 
   if (e.key === 'Alt') {
     e.preventDefault();
