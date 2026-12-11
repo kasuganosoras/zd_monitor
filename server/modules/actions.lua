@@ -1,0 +1,587 @@
+if not ZDM or not ZDM.enabled then return end
+
+--[[
+    zd_monitor 面板动作执行器（actions）
+
+    面板通过 /action-poll 下发的动作都在这里落地：改钱、改物品、传送、截图、聊天、执行命令等。
+    这是「面板 → 游戏」的唯一执行入口，改完 refresh + restart zd_monitor 生效。
+
+    约定：每个分支都必须调用 replyAction(reqId, ok, message)，否则面板会一直等到超时。
+]]
+
+local fw = ZDM.fw
+local getCore = fw.getCore
+local getESX = fw.getESX
+local getQBPlayer = fw.getQBPlayer
+local replyAction = ZDM.reply
+
+-- 这两个能力由其它模块提供，调用时再取，避免依赖加载顺序
+local function reviveOrHealTarget(tid)
+    return ZDM.lib.reviveOrHealTarget(tid)
+end
+
+local function flushTxLogs()
+    local fn = ZDM.lib.flushTxLogs
+    if fn then fn() end
+end
+
+local function findOnlineSource(identifier, hintId)
+    if hintId and tonumber(hintId) and DoesPlayerExist(tonumber(hintId)) then
+        return tonumber(hintId)
+    end
+    if not identifier or identifier == '' then
+        return nil
+    end
+    for _, rawId in ipairs(GetPlayers()) do
+        local src = tonumber(rawId)
+        local lic = GetPlayerIdentifierByType and GetPlayerIdentifierByType(src, 'license') or nil
+        if lic == identifier then
+            return src
+        end
+        local qbp = getQBPlayer(src)
+        if qbp and qbp.PlayerData and tostring(qbp.PlayerData.citizenid or '') == identifier then
+            return src
+        end
+    end
+    return nil
+end
+
+function ZDM.actions.handle(reqId, data)
+    local action = tostring(data and data.action or '')
+    local identifier = tostring(data and data.identifier or '')
+    local src = findOnlineSource(identifier, data and (data.server_id or data.source))
+    local core = getCore()
+    local esx = getESX()
+    local xp = nil
+    if src and esx and esx.GetPlayerFromId then
+        local okX, resX = pcall(esx.GetPlayerFromId, src)
+        if okX then xp = resX end
+    end
+    local qbp, isQbx = nil, false
+    if src and not core and not xp then
+        qbp, isQbx = getQBPlayer(src)
+    end
+
+    if action == 'exec_command' then
+        local cmd = tostring(data and data.command or '')
+        if cmd == '' then return replyAction(reqId, false, '命令不能为空') end
+        ExecuteCommand(cmd)
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'send_chat' then
+        local msg = tostring(data and data.message or '')
+        local sender = tostring(data and data.sender or 'System')
+        if msg == '' then return replyAction(reqId, false, '消息不能为空') end
+        if GetResourceState('ice_chatV2') == 'started' or GetResourceState('ice_chat') == 'started' then
+            local senderId = 0
+            local resolvedOnline = identifier ~= '' and findOnlineSource(identifier) or nil
+            if resolvedOnline then senderId = resolvedOnline end
+            TriggerClientEvent('ice_chat:receiveMessage', -1, {
+                sender = {
+                    signature = '',
+                    titleText = identifier == '' and '管理员' or '',
+                    isAdmin = identifier == '',
+                    identifier = identifier ~= '' and identifier or ('admin_' .. sender),
+                    name = sender,
+                    avatar = '',
+                    jobName = identifier == '' and 'admin' or '',
+                    id = senderId,
+                    avatarFrame = 'none',
+                    titleColor = 'white',
+                    hasCouple = false,
+                    titleFrame = 'none',
+                    job = identifier == '' and '管理员' or '',
+                    joinLeaveStyle = 'none',
+                    bubbleSticker = 'none',
+                    signatureBg = 'none',
+                    nameColor = 'white',
+                    bubbleStyle = 'default'
+                },
+                timestamp = os.time(),
+                content = msg,
+                type = 'global',
+                mentions = {}
+            })
+        elseif GetResourceState('zerodream_chats') == 'started' then
+            if identifier ~= '' then
+                TriggerClientEvent('chat:addMessage', -1, {
+                    color = { 56, 189, 248 },
+                    multiline = true,
+                    args = { msg }
+                }, identifier, sender, nil, 0)
+            else
+                TriggerClientEvent('chat:addMessage', -1, {
+                    color = { 56, 189, 248 },
+                    multiline = true,
+                    args = { msg }
+                }, 'admin_' .. sender, sender, { name = 'admin', label = '管理员' }, 0)
+            end
+        else
+            local prefix = identifier ~= '' and sender or ('[管理员 %s]'):format(sender)
+            TriggerClientEvent('chat:addMessage', -1, {
+                color = { 56, 189, 248 },
+                multiline = true,
+                args = { prefix, msg }
+            })
+        end
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'get_resources_state' then
+        return replyAction(reqId, true, json.encode(ZDM.collectResources()))
+    elseif action == 'skip_wechat' then
+        if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
+        ExecuteCommand('skipbind ' .. identifier)
+        return replyAction(reqId, true, '已跳过微信绑定')
+    elseif action == 'clear_wechat' then
+        if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
+        ExecuteCommand('clearbind ' .. identifier)
+        return replyAction(reqId, true, '已清除微信绑定')
+    end
+
+    if not src then
+        return replyAction(reqId, false, '玩家当前不在线')
+    end
+
+    if action == 'sync_player' then
+        if core and core.Player then
+            if data.money ~= nil then
+                core.Player.SetMoney(src, tonumber(data.money) or 0, 'admin_panel_edit')
+            end
+            if data.bank ~= nil then
+                core.Player.SetBank(src, tonumber(data.bank) or 0, 'admin_panel_edit')
+            end
+            if data.credit ~= nil then
+                core.Player.SetAccount(src, 'credit', tonumber(data.credit) or 0, 'admin_panel_edit')
+            end
+            if type(data.accounts) == 'table' then
+                for accKey, accVal in pairs(data.accounts) do
+                    if accKey ~= 'money' and accKey ~= 'cash' and accKey ~= 'bank' and accKey ~= 'credit' then
+                        core.Player.SetAccount(src, tostring(accKey), tonumber(accVal) or 0, 'admin_panel_edit')
+                    end
+                end
+            end
+            if type(data.extra) == 'table' and core.Player.SetExtra then
+                for ek, ev in pairs(data.extra) do
+                    if ek ~= 'banReason' and ek ~= 'banExpire' and ek ~= 'banOperator' and ek ~= 'banLog' then
+                        core.Player.SetExtra(src, tostring(ek), ev)
+                    end
+                end
+            end
+            if core.Player.GetData then
+                local okD, pdata = pcall(core.Player.GetData, src)
+                if okD and type(pdata) == 'table' then
+                    if data.name ~= nil then pdata.name = tostring(data.name) end
+                    if data.exp ~= nil then pdata.exp = tonumber(data.exp) or pdata.exp end
+                    if data.team ~= nil then pdata.team = (data.team ~= '' and tostring(data.team) or nil) end
+                end
+            end
+            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
+                local pos = {
+                    x = tonumber(data.position.x) or 0.0,
+                    y = tonumber(data.position.y) or 0.0,
+                    z = tonumber(data.position.z) or 0.0,
+                    h = tonumber(data.position.h) or 0.0
+                }
+                core.Player.SetPosition(src, pos)
+                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+            end
+            return replyAction(reqId, true, '已实时同步至在线玩家')
+        elseif xp then
+            if data.money ~= nil and xp.setAccountMoney then
+                xp.setAccountMoney('money', tonumber(data.money) or 0, 'admin_panel_edit')
+            end
+            if data.bank ~= nil and xp.setAccountMoney then
+                xp.setAccountMoney('bank', tonumber(data.bank) or 0, 'admin_panel_edit')
+            end
+            if data.black_money ~= nil and xp.setAccountMoney then
+                xp.setAccountMoney('black_money', tonumber(data.black_money) or 0, 'admin_panel_edit')
+            end
+            if data.job ~= nil and xp.setJob then
+                xp.setJob(tostring(data.job), math.floor(tonumber(data.job_grade) or 0))
+            end
+            if data.group ~= nil and xp.setGroup then
+                xp.setGroup(tostring(data.group))
+            end
+            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
+                local pos = {
+                    x = tonumber(data.position.x) or 0.0,
+                    y = tonumber(data.position.y) or 0.0,
+                    z = tonumber(data.position.z) or 0.0,
+                    h = tonumber(data.position.h) or 0.0
+                }
+                if xp.setCoords then
+                    pcall(xp.setCoords, pos)
+                end
+                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+            end
+            SetTimeout(50, flushTxLogs)
+            return replyAction(reqId, true, '已实时同步至在线 ESX 玩家')
+        elseif qbp then
+            local setMoney = function(mType, val)
+                if isQbx then
+                    pcall(function() exports.qbx_core:SetMoney(src, mType, val, 'admin_panel_edit') end)
+                elseif qbp.Functions and qbp.Functions.SetMoney then
+                    pcall(qbp.Functions.SetMoney, mType, val, 'admin_panel_edit')
+                end
+            end
+            if data.cash ~= nil then setMoney('cash', tonumber(data.cash) or 0) end
+            if data.bank ~= nil then setMoney('bank', tonumber(data.bank) or 0) end
+            if data.crypto ~= nil then setMoney('crypto', tonumber(data.crypto) or 0) end
+            if type(data.accounts) == 'table' then
+                for accKey, accVal in pairs(data.accounts) do
+                    if accKey ~= 'cash' and accKey ~= 'bank' and accKey ~= 'crypto' then
+                        setMoney(tostring(accKey), tonumber(accVal) or 0)
+                    end
+                end
+            end
+            if data.job ~= nil then
+                local grade = math.floor(tonumber(data.job_grade) or 0)
+                if isQbx then
+                    pcall(function() exports.qbx_core:SetJob(src, tostring(data.job), grade) end)
+                elseif qbp.Functions and qbp.Functions.SetJob then
+                    pcall(qbp.Functions.SetJob, tostring(data.job), grade)
+                end
+            end
+            if data.gang ~= nil then
+                local grade = math.floor(tonumber(data.gang_grade) or 0)
+                if isQbx then
+                    pcall(function() exports.qbx_core:SetGang(src, tostring(data.gang), grade) end)
+                elseif qbp.Functions and qbp.Functions.SetGang then
+                    pcall(qbp.Functions.SetGang, tostring(data.gang), grade)
+                end
+            end
+            if type(data.metadata) == 'table' then
+                for mk, mv in pairs(data.metadata) do
+                    if isQbx then
+                        pcall(function() exports.qbx_core:SetMetadata(src, tostring(mk), mv) end)
+                    elseif qbp.Functions and qbp.Functions.SetMetaData then
+                        pcall(qbp.Functions.SetMetaData, tostring(mk), mv)
+                    end
+                end
+            end
+            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
+                local pos = {
+                    x = tonumber(data.position.x) or 0.0,
+                    y = tonumber(data.position.y) or 0.0,
+                    z = tonumber(data.position.z) or 0.0,
+                    h = tonumber(data.position.h or data.position.w) or 0.0
+                }
+                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+            end
+            SetTimeout(50, flushTxLogs)
+            return replyAction(reqId, true, '已实时同步至在线 QBox 玩家')
+        end
+        return replyAction(reqId, false, '游戏框架未就绪')
+    elseif action == 'get_inventory' then
+        local invMap = {}
+        if core and core.Player and core.Player.GetData then
+            local okP, pdata = pcall(core.Player.GetData, src)
+            if okP and type(pdata) == 'table' and type(pdata.inventory) == 'table' then
+                for k, v in pairs(pdata.inventory) do
+                    local cnt = type(v) == 'table' and tonumber(v.amount or v.count) or tonumber(v) or 0
+                    if cnt > 0 then
+                        invMap[tostring(k)] = math.floor(cnt)
+                    end
+                end
+            end
+            return replyAction(reqId, true, json.encode(invMap))
+        elseif GetResourceState('ox_inventory') == 'started' then
+            pcall(function()
+                local oxItems = exports.ox_inventory:GetInventoryItems(src)
+                if type(oxItems) == 'table' then
+                    for _, item in pairs(oxItems) do
+                        if type(item) == 'table' and item.name then
+                            local cnt = tonumber(item.count or item.amount) or 0
+                            if cnt > 0 then
+                                local name = tostring(item.name)
+                                invMap[name] = (invMap[name] or 0) + math.floor(cnt)
+                            end
+                        end
+                    end
+                end
+            end)
+            return replyAction(reqId, true, json.encode(invMap))
+        elseif xp then
+            if xp.getInventory then
+                local okI, rawInv = pcall(xp.getInventory, true)
+                if not okI or type(rawInv) ~= 'table' then
+                    okI, rawInv = pcall(xp.getInventory)
+                end
+                if okI and type(rawInv) == 'table' then
+                    for k, v in pairs(rawInv) do
+                        if type(v) == 'table' and v.name then
+                            local cnt = tonumber(v.count or v.amount) or 0
+                            if cnt > 0 then
+                                invMap[tostring(v.name)] = math.floor(cnt)
+                            end
+                        elseif type(k) == 'string' then
+                            local cnt = tonumber(v) or 0
+                            if cnt > 0 then
+                                invMap[k] = math.floor(cnt)
+                            end
+                        end
+                    end
+                end
+                return replyAction(reqId, true, json.encode(invMap))
+            end
+        end
+        return replyAction(reqId, false, '游戏框架未就绪')
+    elseif action == 'sync_inventory' then
+        local items = data.items or {}
+        if core and core.Player then
+            if core.Player.GetData then
+                local okP, pdata = pcall(core.Player.GetData, src)
+                if okP and type(pdata) == 'table' and type(pdata.inventory) == 'table' then
+                    for k in pairs(pdata.inventory) do
+                        if items[k] == nil or (tonumber(items[k]) or 0) <= 0 then
+                            core.Player.SetItem(src, tostring(k), 0, 'admin_panel_edit')
+                        end
+                    end
+                end
+            end
+            for k, amt in pairs(items) do
+                core.Player.SetItem(src, tostring(k), tonumber(amt) or 0, 'admin_panel_edit')
+            end
+            return replyAction(reqId, true, '已实时同步在线背包')
+        elseif GetResourceState('ox_inventory') == 'started' then
+            pcall(function()
+                exports.ox_inventory:ClearInventory(src)
+                for k, amt in pairs(items) do
+                    local n = math.floor(tonumber(amt) or 0)
+                    if n > 0 then
+                        exports.ox_inventory:AddItem(src, tostring(k), n)
+                    end
+                end
+            end)
+            return replyAction(reqId, true, '已实时同步 ox_inventory 背包')
+        elseif xp then
+            if xp.setInventoryItem then
+                if xp.getInventory then
+                    local okI, rawInv = pcall(xp.getInventory, true)
+                    if not okI or type(rawInv) ~= 'table' then
+                        okI, rawInv = pcall(xp.getInventory)
+                    end
+                    if okI and type(rawInv) == 'table' then
+                        for k, v in pairs(rawInv) do
+                            local itemName = (type(v) == 'table' and v.name) and tostring(v.name) or tostring(k)
+                            if itemName ~= '' and (items[itemName] == nil or (tonumber(items[itemName]) or 0) <= 0) then
+                                xp.setInventoryItem(itemName, 0)
+                            end
+                        end
+                    end
+                end
+                for k, amt in pairs(items) do
+                    xp.setInventoryItem(tostring(k), math.floor(tonumber(amt) or 0))
+                end
+                return replyAction(reqId, true, '已实时同步 ESX 背包')
+            end
+        end
+        return replyAction(reqId, false, '游戏框架未就绪')
+    elseif action == 'give_money' then
+        local amt = tonumber(data.amount) or 0
+        if amt <= 0 then return replyAction(reqId, false, '金额必须大于 0') end
+        if core and core.Player then
+            core.Player.AddMoney(src, amt, data.reason or 'admin_panel')
+        elseif xp and xp.addMoney then
+            xp.addMoney(amt, data.reason or 'admin_panel')
+        elseif xp and xp.addAccountMoney then
+            xp.addAccountMoney('money', amt, data.reason or 'admin_panel')
+        elseif qbp then
+            if isQbx then
+                pcall(function() exports.qbx_core:AddMoney(src, 'cash', amt, data.reason or 'admin_panel') end)
+            elseif qbp.Functions and qbp.Functions.AddMoney then
+                pcall(qbp.Functions.AddMoney, 'cash', amt, data.reason or 'admin_panel')
+            end
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已给予游戏币 %s'):format(amt))
+    elseif action == 'take_money' then
+        local amt = tonumber(data.amount) or 0
+        if amt <= 0 then return replyAction(reqId, false, '金额必须大于 0') end
+        if core and core.Player then
+            core.Player.RemoveMoney(src, amt, data.reason or 'admin_panel')
+        elseif xp and xp.removeMoney then
+            xp.removeMoney(amt, data.reason or 'admin_panel')
+        elseif xp and xp.removeAccountMoney then
+            xp.removeAccountMoney('money', amt, data.reason or 'admin_panel')
+        elseif qbp then
+            if isQbx then
+                pcall(function() exports.qbx_core:RemoveMoney(src, 'cash', amt, data.reason or 'admin_panel') end)
+            elseif qbp.Functions and qbp.Functions.RemoveMoney then
+                pcall(qbp.Functions.RemoveMoney, 'cash', amt, data.reason or 'admin_panel')
+            end
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已扣除游戏币 %s'):format(amt))
+    elseif action == 'give_account' then
+        local acc = tostring(data.account or 'bank')
+        local amt = tonumber(data.amount) or 0
+        if amt <= 0 then return replyAction(reqId, false, '金额必须大于 0') end
+        if core and core.Player then
+            core.Player.AddAccount(src, acc, amt, data.reason or 'admin_panel')
+        elseif xp and xp.addAccountMoney then
+            xp.addAccountMoney(acc, amt, data.reason or 'admin_panel')
+        elseif qbp then
+            if isQbx then
+                pcall(function() exports.qbx_core:AddMoney(src, acc, amt, data.reason or 'admin_panel') end)
+            elseif qbp.Functions and qbp.Functions.AddMoney then
+                pcall(qbp.Functions.AddMoney, acc, amt, data.reason or 'admin_panel')
+            end
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已给予账户 %s: %s'):format(acc, amt))
+    elseif action == 'take_account' then
+        local acc = tostring(data.account or 'bank')
+        local amt = tonumber(data.amount) or 0
+        if amt <= 0 then return replyAction(reqId, false, '金额必须大于 0') end
+        if core and core.Player then
+            core.Player.RemoveAccount(src, acc, amt, data.reason or 'admin_panel')
+        elseif xp and xp.removeAccountMoney then
+            xp.removeAccountMoney(acc, amt, data.reason or 'admin_panel')
+        elseif qbp then
+            if isQbx then
+                pcall(function() exports.qbx_core:RemoveMoney(src, acc, amt, data.reason or 'admin_panel') end)
+            elseif qbp.Functions and qbp.Functions.RemoveMoney then
+                pcall(qbp.Functions.RemoveMoney, acc, amt, data.reason or 'admin_panel')
+            end
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已扣除账户 %s: %s'):format(acc, amt))
+    elseif action == 'give_item' then
+        local item = tostring(data.item or '')
+        local amt = tonumber(data.amount) or 1
+        if item == '' or amt <= 0 then return replyAction(reqId, false, '物品或数量无效') end
+        if core and core.Player then
+            core.Player.AddItem(src, item, amt, data.reason or 'admin_panel')
+        elseif GetResourceState('ox_inventory') == 'started' then
+            exports.ox_inventory:AddItem(src, item, math.floor(amt))
+        elseif xp and xp.addInventoryItem then
+            xp.addInventoryItem(item, math.floor(amt))
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已给予物品 %s x%s'):format(item, amt))
+    elseif action == 'take_item' then
+        local item = tostring(data.item or '')
+        local amt = tonumber(data.amount) or 1
+        if item == '' or amt <= 0 then return replyAction(reqId, false, '物品或数量无效') end
+        if core and core.Player then
+            core.Player.RemoveItem(src, item, amt, data.reason or 'admin_panel')
+        elseif GetResourceState('ox_inventory') == 'started' then
+            exports.ox_inventory:RemoveItem(src, item, math.floor(amt))
+        elseif xp and xp.removeInventoryItem then
+            xp.removeInventoryItem(item, math.floor(amt))
+        else
+            return replyAction(reqId, false, '游戏框架未就绪')
+        end
+        SetTimeout(50, flushTxLogs)
+        return replyAction(reqId, true, ('已扣除物品 %s x%s'):format(item, amt))
+    elseif action == 'skip_tut' then
+        ExecuteCommand('skiptut ' .. tostring(src))
+        return replyAction(reqId, true, '已跳过新手教程')
+    elseif action == 'force_tut' then
+        local clip = tonumber(data.clip) or 1
+        ExecuteCommand(('forcetut %d %d'):format(src, clip))
+        return replyAction(reqId, true, '已强制进入新手教程')
+    elseif action == 'reset_tut' then
+        ExecuteCommand('resettut ' .. tostring(src))
+        return replyAction(reqId, true, '已重置新手教程状态')
+    elseif action == 'teleport_coords' then
+        local pos = {
+            x = tonumber(data.x) or 0.0,
+            y = tonumber(data.y) or 0.0,
+            z = tonumber(data.z) or 0.0,
+            h = tonumber(data.h) or 0.0
+        }
+        TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+        return replyAction(reqId, true, ('已传送至 %.2f, %.2f, %.2f'):format(pos.x, pos.y, pos.z))
+    elseif action == 'teleport_player' then
+        local targetSrc = findOnlineSource(data.target_identifier, data.target_id)
+        if not targetSrc then return replyAction(reqId, false, '目标玩家不在线') end
+        local ped = GetPlayerPed(targetSrc)
+        if not ped or ped == 0 then return replyAction(reqId, false, '无法获取目标玩家实体') end
+        local coords = GetEntityCoords(ped)
+        local heading = GetEntityHeading(ped)
+        TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', {
+            x = coords.x,
+            y = coords.y,
+            z = coords.z,
+            h = heading
+        })
+        local targetName = GetPlayerName(targetSrc) or ('Player#' .. tostring(targetSrc))
+        return replyAction(reqId, true, ('已传送至玩家 %s 身边'):format(targetName))
+    elseif action == 'revive' then
+        reviveOrHealTarget(src)
+        TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        return replyAction(reqId, true, '已执行复活指令')
+    elseif action == 'heal' then
+        reviveOrHealTarget(src)
+        TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        return replyAction(reqId, true, '已执行治疗/复活指令')
+    elseif action == 'screenshot' then
+        if GetResourceState('screenshot-basic') ~= 'started' then
+            return replyAction(reqId, false, '服务端未启动 screenshot-basic 资源')
+        end
+        exports['screenshot-basic']:requestClientScreenshot(src, {
+            encoding = 'jpg',
+            quality = 0.85
+        }, function(err, imgData)
+            if err or not imgData or imgData == '' then
+                replyAction(reqId, false, '截图失败: ' .. tostring(err or '未返回图片数据'))
+            else
+                replyAction(reqId, true, tostring(imgData))
+            end
+        end)
+        return
+    elseif action == 'set_status' or action == 'add_status' or action == 'remove_status' then
+        local statusType = tostring(data and data.status or '')
+        local val = tonumber(data and data.value or 0) or 0
+        if statusType == '' then
+            return replyAction(reqId, false, '状态类型不能为空')
+        end
+        if qbp then
+            local cur = tonumber(qbp.PlayerData and qbp.PlayerData.metadata and qbp.PlayerData.metadata[statusType] or 0) or 0
+            local nextVal = val
+            if action == 'add_status' then
+                nextVal = cur + val
+            elseif action == 'remove_status' then
+                nextVal = cur - val
+            end
+            if nextVal < 0 then nextVal = 0 end
+            if nextVal > 100 then nextVal = 100 end
+            if isQbx then
+                pcall(function() exports.qbx_core:SetMetaData(src, statusType, nextVal) end)
+            elseif qbp.Functions and qbp.Functions.SetMetaData then
+                pcall(qbp.Functions.SetMetaData, statusType, nextVal)
+            end
+            if Player and Player(src) and Player(src).state then
+                Player(src).state:set(statusType, nextVal, true)
+            end
+        end
+        TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        return replyAction(reqId, true, ('已更新状态 %s'):format(statusType))
+    elseif action == 'kill' or action == 'repair_vehicle' or action == 'explode_vehicle' or action == 'freeze' or action == 'unfreeze' or action == 'delete_vehicle' or action == 'godmode' or action == 'ungodmode' then
+        TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        return replyAction(reqId, true, '已下发执行指令: ' .. action)
+    elseif action == 'notify' then
+        local msg = tostring(data.message or '')
+        if msg == '' then return replyAction(reqId, false, '消息不能为空') end
+        ZDM.lib.notify(src, msg)
+        return replyAction(reqId, true, '已发送游戏内通知')
+    elseif action == 'kick' then
+        local reason = tostring(data.reason or '您已被管理员踢出服务器')
+        DropPlayer(src, reason)
+        return replyAction(reqId, true, '已踢出该玩家')
+    end
+
+    return replyAction(reqId, false, '未知操作: ' .. action)
+end
+
+ZDM.log('适配模块已加载: actions')

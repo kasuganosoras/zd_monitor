@@ -1,0 +1,279 @@
+if not ZDM or not ZDM.enabled then return end
+
+--[[
+    zd_monitor 资金/物品流水采集（tx_logs）
+
+    零侵入地从 ESX / QBCore / QBox / ox_inventory 的事件里算出「变化量」，批量上报给面板。
+    所有事件都是「监听」而不是「拦截」，因此不会影响任何业务逻辑。
+
+    换框架或换库存插件时，通常只需要改这个文件：
+      * ESX 系：esx:setAccountMoney / esx:onAddInventoryItem ...
+      * QBCore 系：QBCore:Server:OnMoneyChange
+      * ox_inventory：registerHook('createItem')
+]]
+
+local fw = ZDM.fw
+
+-- 每个在线玩家的「上一次快照」，用来算 delta。restart 后会重新快照，不会丢数据。
+local esxAccountCache = {}
+local esxItemCache = {}
+local pendingMoneyLogs = {}
+local pendingItemLogs = {}
+
+local function resolveIdentity(src)
+    return ZDM.lib.resolveIdentity(src)
+end
+
+local function initESXPlayerSnapshot(src, xPlayer)
+    if not src then return end
+    local esx = fw.getESX()
+    local xp = xPlayer
+    if not xp and esx and esx.GetPlayerFromId then
+        local ok, res = pcall(esx.GetPlayerFromId, src)
+        if ok then xp = res end
+    end
+    if not xp then return end
+
+    esxAccountCache[src] = {}
+    if xp.getAccounts then
+        local okA, accs = pcall(xp.getAccounts)
+        if okA and type(accs) == 'table' then
+            for _, acc in ipairs(accs) do
+                if acc and acc.name then
+                    esxAccountCache[src][acc.name] = math.floor(tonumber(acc.money) or 0)
+                end
+            end
+        end
+    end
+
+    esxItemCache[src] = {}
+    if xp.getInventory then
+        local okI, inv = pcall(xp.getInventory)
+        if okI and type(inv) == 'table' then
+            for _, it in ipairs(inv) do
+                if it and it.name then
+                    esxItemCache[src][it.name] = math.floor(tonumber(it.count) or 0)
+                end
+            end
+        end
+    end
+end
+
+AddEventHandler('esx:playerLoaded', function(playerId, xPlayer)
+    initESXPlayerSnapshot(tonumber(playerId), xPlayer)
+end)
+
+AddEventHandler('playerDropped', function()
+    local src = tonumber(source)
+    if src then
+        esxAccountCache[src] = nil
+        esxItemCache[src] = nil
+    end
+end)
+
+AddEventHandler('esx:setAccountMoney', function(playerId, accountName, money, reason)
+    local src = tonumber(playerId)
+    if not src or not accountName then return end
+    local newVal = math.floor(tonumber(money) or 0)
+    if not esxAccountCache[src] then
+        initESXPlayerSnapshot(src)
+    end
+    local cache = esxAccountCache[src] or {}
+    local oldVal = cache[accountName]
+    if oldVal == nil then
+        cache[accountName] = newVal
+        esxAccountCache[src] = cache
+        return
+    end
+    local delta = newVal - oldVal
+    cache[accountName] = newVal
+    esxAccountCache[src] = cache
+    if delta == 0 then return end
+
+    local ident, name = resolveIdentity(src)
+    if ident == '' then return end
+    pendingMoneyLogs[#pendingMoneyLogs + 1] = {
+        identifier = ident,
+        player_name = name,
+        type = tostring(accountName),
+        amount = delta,
+        after = newVal,
+        data = tostring(reason or 'esx:setAccountMoney'),
+        time = os.time()
+    }
+end)
+
+local function recordESXAccountDelta(playerId, accountName, deltaAmount, reason, isAdd)
+    local src = tonumber(playerId)
+    if not src or not accountName then return end
+    local delta = math.floor(tonumber(deltaAmount) or 0)
+    if delta == 0 then return end
+    if not isAdd then
+        delta = -math.abs(delta)
+    else
+        delta = math.abs(delta)
+    end
+    local ident, name, esx = resolveIdentity(src)
+    if ident == '' then return end
+    local afterVal = 0
+    if esx and esx.GetPlayerFromId then
+        local ok, xp = pcall(esx.GetPlayerFromId, src)
+        if ok and xp and xp.getAccount then
+            local okA, acc = pcall(xp.getAccount, accountName)
+            if okA and acc and acc.money ~= nil then
+                afterVal = math.floor(tonumber(acc.money) or 0)
+            end
+        end
+    end
+    if not esxAccountCache[src] then esxAccountCache[src] = {} end
+    esxAccountCache[src][accountName] = afterVal
+    pendingMoneyLogs[#pendingMoneyLogs + 1] = {
+        identifier = ident,
+        player_name = name,
+        type = tostring(accountName),
+        amount = delta,
+        after = afterVal,
+        data = tostring(reason or (isAdd and 'esx:addAccountMoney' or 'esx:removeAccountMoney')),
+        time = os.time()
+    }
+end
+
+AddEventHandler('esx:addAccountMoney', function(playerId, accountName, money, reason)
+    recordESXAccountDelta(playerId, accountName, money, reason, true)
+end)
+
+AddEventHandler('esx:removeAccountMoney', function(playerId, accountName, money, reason)
+    recordESXAccountDelta(playerId, accountName, money, reason, false)
+end)
+
+local function flushTxLogs()
+    if #pendingMoneyLogs > 0 or #pendingItemLogs > 0 then
+        local mBatch = pendingMoneyLogs
+        local iBatch = pendingItemLogs
+        pendingMoneyLogs = {}
+        pendingItemLogs = {}
+        local fwName = 'custom'
+        if GetResourceState('qbx_core') == 'started' then
+            fwName = 'qbox'
+        elseif GetResourceState('qb-core') == 'started' then
+            fwName = 'qbcore'
+        elseif GetResourceState('es_extended') == 'started' then
+            fwName = 'esx'
+        end
+        ZDM.post('/tx-logs', {
+            framework = fwName,
+            money_logs = mBatch,
+            item_logs = iBatch
+        })
+    end
+end
+
+-- 供 actions.lua 在改钱/改物品后立即冲刷一次
+ZDM.lib.flushTxLogs = flushTxLogs
+
+local function recordESXItemChange(src, itemName, newCount, sourceTag)
+    if not src or not itemName or itemName == '' then return end
+    local countNum = math.floor(tonumber(newCount) or 0)
+    if not esxItemCache[src] then
+        esxItemCache[src] = {}
+    end
+    local oldVal = esxItemCache[src][itemName] or 0
+    local delta = countNum - oldVal
+    esxItemCache[src][itemName] = countNum
+    if delta == 0 then return end
+
+    local ident, name = resolveIdentity(src)
+    if ident == '' then return end
+    pendingItemLogs[#pendingItemLogs + 1] = {
+        identifier = ident,
+        player_name = name,
+        item = tostring(itemName),
+        amount = delta,
+        after = countNum,
+        data = sourceTag,
+        time = os.time()
+    }
+end
+
+AddEventHandler('esx:onAddInventoryItem', function(sourceId, itemName, count)
+    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:addItem')
+end)
+
+AddEventHandler('esx:onRemoveInventoryItem', function(sourceId, itemName, count)
+    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:removeItem')
+end)
+
+-- ox_inventory 的 hook 无法反注册，所以启动后只尝试注册一次；
+-- 库存资源可能比 zd_monitor 起得晚，这里最多等 5 分钟。
+CreateThread(function()
+    for _ = 1, 60 do
+        if GetResourceState('ox_inventory') == 'started' then
+            pcall(function()
+                exports.ox_inventory:registerHook('createItem', function(payload)
+                    if type(payload) ~= 'table' then return end
+                    local invId = tonumber(payload.inventoryId)
+                    if not invId or invId <= 0 then return end
+                    local itemName = type(payload.item) == 'table' and payload.item.name or tostring(payload.item or '')
+                    local count = math.floor(tonumber(payload.count) or 0)
+                    if itemName == '' or count == 0 then return end
+                    local ident, name = resolveIdentity(invId)
+                    if ident == '' then return end
+                    pendingItemLogs[#pendingItemLogs + 1] = {
+                        identifier = ident,
+                        player_name = name,
+                        item = itemName,
+                        amount = count,
+                        after = 0,
+                        data = 'ox_inventory:createItem',
+                        time = os.time()
+                    }
+                end)
+            end)
+            return
+        end
+        Wait(5000)
+    end
+end)
+
+AddEventHandler('QBCore:Server:OnMoneyChange', function(sourceId, moneyType, amount, actionType, reason)
+    local src = tonumber(sourceId)
+    local amt = math.floor(tonumber(amount) or 0)
+    if not src or amt == 0 then return end
+    local qbp = fw.getQBPlayer(src)
+    if not qbp or not qbp.PlayerData then return end
+    local pd = qbp.PlayerData
+    local ident = tostring(pd.citizenid or '')
+    if ident == '' then return end
+    local displayName = GetPlayerName(src) or ident
+    if type(pd.charinfo) == 'table' then
+        local fn = tostring(pd.charinfo.firstname or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        local ln = tostring(pd.charinfo.lastname or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        local full = (fn .. ' ' .. ln):gsub('^%s+', ''):gsub('%s+$', '')
+        if full ~= '' then displayName = full end
+    end
+    local act = tostring(actionType or 'add'):lower()
+    if act == 'set' then return end
+    local delta = (act == 'remove') and -amt or amt
+    local afterBal = 0
+    if type(pd.money) == 'table' then
+        afterBal = math.floor(tonumber(pd.money[tostring(moneyType)]) or 0)
+    end
+    pendingMoneyLogs[#pendingMoneyLogs + 1] = {
+        identifier = ident,
+        player_name = displayName,
+        type = tostring(moneyType or 'cash'),
+        amount = delta,
+        after = afterBal,
+        data = tostring(reason or ('qb:' .. act)),
+        time = os.time()
+    }
+end)
+
+CreateThread(function()
+    while true do
+        Wait(2500)
+        flushTxLogs()
+    end
+end)
+
+ZDM.log('适配模块已加载: tx_logs')

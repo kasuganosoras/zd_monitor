@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>ZDAdmin Quick Menu</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 全服公告横幅 -->
+  <div id="announce-banner" class="hidden">
+    <div class="announce-badge">全服公告</div>
+    <div class="announce-content">
+      <div class="announce-title" id="announce-author">系统公告</div>
+      <div class="announce-msg" id="announce-text"></div>
+    </div>
+  </div>
+
+  <!-- 管理员警告弹窗 -->
+  <div id="warn-overlay" class="hidden">
+    <div class="warn-box">
+      <div class="warn-header">
+        <span class="warn-icon">!</span>
+        <div>
+          <h2>管理员警告</h2>
+          <p id="warn-author"></p>
+        </div>
+      </div>
+      <div class="warn-reason" id="warn-reason"></div>
+      <button id="warn-ack-btn" class="btn-primary-full">我已知晓并确认</button>
+    </div>
+  </div>
+
+  <!-- vMenu 风格层次化快捷管理菜单 -->
+  <div id="menu-panel" class="hidden" tabindex="-1">
+    <div class="vm-banner">
+      <div class="vm-banner-top">
+        <div class="vm-brand">
+          <div class="vm-logo-wrap">
+            <img id="server-logo-img" class="vm-logo-img hidden" alt="Logo" />
+            <span id="server-logo-fallback" class="vm-logo-fallback"></span>
+          </div>
+          <span class="vm-title">ZDAdmin 快捷菜单</span>
+        </div>
+      </div>
+      <div class="vm-breadcrumb">
+        <span id="menu-breadcrumb">主菜单</span>
+        <span id="menu-counter" class="vm-counter">1 / 4</span>
+      </div>
+    </div>
+
+    <!-- 玩家列表搜索栏（仅在在线玩家子菜单显示） -->
+    <div id="players-search-wrap" class="vm-search-bar hidden">
+      <input id="player-search" placeholder="搜索玩家名称或 ID (按 / 聚焦)..." autocomplete="off" />
+      <button id="btn-refresh-players" class="vm-icon-btn" title="刷新玩家列表"></button>
+    </div>
+
+    <!-- 统一菜单列表容器 -->
+    <div class="vm-body">
+      <div class="vm-list" id="menu-list"></div>
+    </div>
+
+    <!-- 底部版本栏 -->
+    <div class="vm-footer">
+      <span class="vm-footer-brand">ZDAdmin</span>
+      <span id="menu-version" class="vm-footer-ver">v1.0.0</span>
+    </div>
+  </div>
+
+  <!-- 屏幕右下角快捷键提示 -->
+  <div id="keybind-hints" class="hidden">
+    <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+    <span><kbd>Enter</kbd> 进入/执行</span>
+    <span><kbd>Backspace</kbd> 返回/关闭</span>
+    <span><kbd>Alt</kbd> 切换鼠标</span>
+    <span><kbd>ESC</kbd> 关闭</span>
+  </div>
+
+  <!-- 内置自定义输入弹窗 -->
+  <div id="nui-prompt-overlay" class="hidden">
+    <div class="nui-prompt-box">
+      <div class="nui-prompt-title" id="prompt-title">输入参数</div>
+      <div class="nui-prompt-desc hidden" id="prompt-desc"></div>
+      <div id="prompt-chips" class="nui-prompt-chips hidden"></div>
+      <input id="prompt-input" class="nui-prompt-input" autocomplete="off" />
+      <div class="nui-prompt-actions">
+        <button id="prompt-cancel" class="nui-btn-ghost">取消 (ESC)</button>
+        <button id="prompt-confirm" class="nui-btn-accent">确认 (Enter)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 完整 Web 管理面板内嵌容器 -->
+  <div id="web-admin-overlay" class="hidden">
+    <div class="web-admin-shell">
+      <div class="web-admin-bar">
+        <span class="brand">ZDAdmin <span>管理面板</span></span>
+        <div class="web-admin-actions">
+          <button id="web-admin-reload" class="btn">刷新页面</button>
+          <button id="web-admin-close" class="close-btn">关闭</button>
+        </div>
+      </div>
+      <div class="web-admin-body">
+        <div id="web-admin-loading">正在安全鉴权并加载管理面板...</div>
+        <iframe id="web-admin-frame" src="about:blank" allow="clipboard-read; clipboard-write"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
