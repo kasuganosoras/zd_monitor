@@ -1273,56 +1273,50 @@ function getMenuSpec(id) {
     const info = menuCaps.timeInfo || {};
     const weatherTypes = Array.isArray(menuCaps.weatherTypes) ? menuCaps.weatherTypes : [];
     const pad = (n) => String(n).padStart(2, '0');
-    const curTime = `${pad(info.hour || 0)}:${pad(info.minute || 0)}`;
-    const weatherLabel = (id) => {
-      const hit = weatherTypes.find((w) => w.id === String(id || '').toLowerCase());
-      return hit ? hit.label : (id || '未知');
+    let hour = Number(info.hour);
+    let minute = Number(info.minute);
+    if (!Number.isFinite(hour)) hour = 0;
+    if (!Number.isFinite(minute)) minute = 0;
+    hour = ((Math.floor(hour) % 24) + 24) % 24;
+    minute = ((Math.floor(minute) % 60) + 60) % 60;
+    let weather = String(info.weather || (weatherTypes[0] && weatherTypes[0].id) || '').toLowerCase();
+    const weatherLabel = (wid) => {
+      const hit = weatherTypes.find((w) => w.id === String(wid || '').toLowerCase());
+      return hit ? hit.label : (wid || '未知');
     };
-    const curWeather = info.weather ? weatherLabel(info.weather) : '未知';
-    const applyTime = async () => {
-      const raw = await openPrompt({
-        title: '设置服务器时间',
-        desc: `当前时间 ${curTime}（24 小时制），输入时:分`,
-        defaultValue: curTime,
-        placeholder: '例如 12:00',
-        chips: ['06:00', '08:00', '12:00', '18:00', '21:00', '00:00'].map((v) => ({ label: v, value: v }))
-      });
-      if (!raw) return;
-      const m = String(raw).trim().match(/^(\d{1,2})(?:\s*[:：]\s*(\d{1,2}))?$/);
-      if (!m) return;
-      const hour = Number(m[1]);
-      const minute = Number(m[2] || 0);
-      if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
-      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), hour, minute };
+    const pushTime = () => {
       postNUI('worldAction', { action: 'setWorldTime', payload: { hour, minute } });
+      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), hour, minute };
       renderMenu();
     };
-    const applyWeather = async () => {
-      const common = ['extrasunny', 'clear', 'clouds', 'overcast', 'rain', 'thunder', 'foggy', 'snow'];
-      const chips = weatherTypes.length > 0
-        ? weatherTypes.filter((w) => common.includes(w.id)).map((w) => ({ label: w.label, value: w.id }))
-        : common.map((v) => ({ label: v, value: v }));
-      const raw = await openPrompt({
-        title: '设置服务器天气',
-        desc: `当前天气 ${curWeather}，可选择常用天气或输入天气 ID`,
-        defaultValue: info.weather || (weatherTypes[0] && weatherTypes[0].id) || '',
-        placeholder: '例如 clear / rain / thunder',
-        chips
-      });
-      if (!raw) return;
-      const id = String(raw).trim().toLowerCase();
-      if (!id) return;
-      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), weather: id };
-      postNUI('worldAction', { action: 'setWorldWeather', payload: { weather: id } });
+    const stepHour = (dir) => {
+      hour = (hour + dir + 24) % 24;
+      pushTime();
+    };
+    const stepMinute = (dir) => {
+      minute = ((Math.round(minute / 5) * 5 + dir * 5) % 60 + 60) % 60;
+      pushTime();
+    };
+    const stepWeather = (dir) => {
+      if (weatherTypes.length === 0) return;
+      let idx = weatherTypes.findIndex((w) => w.id === weather);
+      if (idx < 0) idx = 0;
+      const next = weatherTypes[(idx + dir + weatherTypes.length) % weatherTypes.length];
+      weather = next.id;
+      postNUI('worldAction', { action: 'setWorldWeather', payload: { weather } });
+      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), weather };
       renderMenu();
     };
+    const items = [
+      { icon: 'clock', label: '小时', stepperText: `${pad(hour)} 时`, step: stepHour },
+      { icon: 'clock', label: '分钟', stepperText: `${pad(minute)} 分`, step: stepMinute }
+    ];
+    if (weatherTypes.length > 0) {
+      items.push({ icon: 'cloud', label: '天气', stepperText: weatherLabel(weather), step: stepWeather });
+    }
     return {
       breadcrumb: '主菜单 › 世界环境选项',
-      items: [
-        { icon: 'clock', label: '设置服务器时间', sub: `当前 ${curTime}`, arrow: true, run: applyTime },
-        { icon: 'cloud', label: '设置服务器天气', sub: `当前 ${curWeather}`, arrow: true, run: applyWeather },
-        { icon: 'server', label: `由 ${menuCaps.timeProvider || '同步资源'} 提供`, disabled: true }
-      ]
+      items
     };
   }
 
