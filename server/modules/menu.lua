@@ -233,18 +233,6 @@ local function applyWorldWeather(weather)
     return false, '未检测到 cd_easytime 或 zerodream_weather'
 end
 
--- 车牌随机生成（留空时使用）
-local function randomPlate()
-    local chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    math.randomseed(os.time() + GetGameTimer())
-    local out = {}
-    for i = 1, 8 do
-        local idx = math.random(1, #chars)
-        out[i] = chars:sub(idx, idx)
-    end
-    return table.concat(out)
-end
-
 -- 先看游戏内 ACE，再回退到面板的 /admin-check
 local function checkAdminAccess(src, cb)
     if IsPlayerAceAllowed(src, 'zdadmin.menu') or IsPlayerAceAllowed(src, 'command') then
@@ -435,21 +423,36 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             TriggerClientEvent('zd:client:notify', src, '已补满目标玩家护甲')
         elseif action == 'give_vehicle' then
             local payload = type(extraPayload) == 'table' and extraPayload or {}
-            local model = tostring(payload.model or ''):gsub('%s+', '')
-            if model == '' then
+            local modelName = tostring(payload.model or ''):gsub('%s+', '')
+            if modelName == '' then
                 TriggerClientEvent('zd:client:notify', src, '载具模型名不能为空')
                 return
             end
-            local plate = tostring(payload.plate or ''):upper():gsub('[^%w]', '')
-            if plate == '' then
-                plate = randomPlate()
-            else
-                plate = plate:sub(1, 8)
-            end
-            local targetName = GetPlayerName(tid) or ('ID ' .. tostring(tid))
-            TriggerClientEvent('zd:client:giveVehicle', tid, model, plate)
-            TriggerClientEvent('zd:client:notify', src, ('已向 %s [%d] 发放载具 %s（车牌 %s）')
-                :format(targetName, tid, model, plate))
+            local plate = tostring(payload.plate or ''):upper():gsub('[^%w]', ''):sub(1, 8)
+            local ident, displayName = ZDM.lib.resolveIdentity(tid)
+            displayName = tostring(displayName or '')
+            ZDM.post('/garage-give', {
+                identifier = tostring(ident or ''),
+                license = GetPlayerIdentifierByType(tid, 'license') or '',
+                model = modelName,
+                plate = plate,
+                admin = adminName,
+                player_id = tid,
+                player_name = displayName
+            }, function(code, body)
+                local ok, data = pcall(json.decode, body or '{}')
+                if ok and type(data) == 'table' then
+                    local finalPlate = tostring(data.plate or '')
+                    if data.ok and (code == 200 or code == 201) then
+                        TriggerClientEvent('zd:client:notify', src, ('已为 %s [%d] 发放载具 %s（车牌 %s），已存入车库')
+                            :format(displayName ~= '' and displayName or '玩家', tid, modelName, finalPlate ~= '' and finalPlate or plate))
+                        return
+                    end
+                    TriggerClientEvent('zd:client:notify', src, tostring(data.error or '发车失败'))
+                    return
+                end
+                TriggerClientEvent('zd:client:notify', src, '发车失败：面板未响应（' .. tostring(code) .. '）')
+            end)
         elseif action == 'freeze' then
             STATE.frozenPlayers[tid] = not STATE.frozenPlayers[tid]
             TriggerClientEvent('zd:client:freeze', tid, STATE.frozenPlayers[tid])

@@ -562,7 +562,7 @@ function getMenuSpec(id) {
         run: async () => {
           const modelRaw = await openPrompt({
             title: `给予车辆 - ${p.name || ('ID ' + p.id)}`,
-            desc: '输入载具模型名（Spawn Name），将直接刷给该玩家',
+            desc: '输入载具模型名（Spawn Name），将直接存入该玩家车库',
             placeholder: '例如 adder / sultan2 / police'
           });
           if (!modelRaw) return;
@@ -570,8 +570,8 @@ function getMenuSpec(id) {
           if (!model) return;
           const plateRaw = await openPrompt({
             title: `给予车辆 (${model})`,
-            desc: '车牌号可选，留空则随机生成',
-            placeholder: '留空随机生成，最多 8 位',
+            desc: '车牌号可选，留空则由系统自动生成',
+            placeholder: '留空自动生成，最多 8 位',
             defaultValue: ''
           });
           if (plateRaw === null) return;
