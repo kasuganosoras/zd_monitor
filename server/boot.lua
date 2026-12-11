@@ -69,6 +69,11 @@ end
 
 ZDM.post = postIntercom
 
+-- 等待外部资源（事件方式）回复的 reqId → 动作名
+local pendingExternal = {}
+-- 跨资源注册时的兜底超时：必须短于面板侧的等待时间（8s）
+local EXTERNAL_ACTION_TIMEOUT_MS = 4000
+
 -- 回复面板动作。reqId 为函数时走游戏内回调（zd:server:playerAction 的转发场景）。
 -- extra 为可选的结构化数据，会原样随 data 字段回传面板。
 local function replyAction(reqId, ok, msg, extra)
@@ -77,6 +82,7 @@ local function replyAction(reqId, ok, msg, extra)
         return
     end
     if reqId and reqId ~= '' then
+        pendingExternal[reqId] = nil
         local payload = {
             req_id = reqId,
             success = ok and true or false,
@@ -95,34 +101,66 @@ ZDM.reply = replyAction
 -- 扩展动作注册（通用接口，不含任何具体业务逻辑）
 --
 -- 其它资源可以在自己启动后调用：
---   exports.zd_monitor:RegisterAction('动作名', function(reqId, data) ... end)
+--   exports.zd_monitor:RegisterAction('动作名')
+--   AddEventHandler('zd_monitor:action', function(reqId, action, data) ... end)
 --   exports.zd_monitor:ReplyAction(reqId, true, 'ok', { 任意结构化数据 })
+--
+-- 为什么不直接传函数：Lua 函数跨资源传递不可靠（会被序列化层丢掉），
+-- 所以注册只声明「这个动作由外部资源处理」，真正的处理走事件回调。
 -- 未注册的动作仍由 actions.lua 的默认分支处理。
 --------------------------------------------------------------------------------
 
-local externalActions = {}
+local externalActions = {}   -- 动作名 → handler（同环境直接调用）或 true（走事件）
+local unregisteredLogged = {}
+
+local function actionList()
+    local names = {}
+    for name in pairs(externalActions) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    return #names > 0 and table.concat(names, ', ') or '无'
+end
 
 function ZDM.registerAction(name, handler)
     name = tostring(name or '')
-    if name == '' or type(handler) ~= 'function' then
+    if name == '' then
         return false
     end
-    externalActions[name] = handler
+    externalActions[name] = type(handler) == 'function' and handler or true
     return true
 end
 
 -- 尝试用外部注册的处理器执行动作；返回 true 表示已接管
 function ZDM.actions.handleExternal(reqId, data)
     local action = type(data) == 'table' and tostring(data.action or '') or ''
-    local handler = externalActions[action]
-    if not handler then
+    local entry = externalActions[action]
+    if not entry then
+        if action ~= '' and not unregisteredLogged[action] then
+            unregisteredLogged[action] = true
+            log(('未注册的外部动作: %s（已注册: %s）'):format(action, actionList()))
+        end
         return false
     end
-    local ok, err = pcall(handler, reqId, data)
-    if not ok then
-        log('^1扩展动作执行异常: ' .. tostring(err) .. '^7')
-        replyAction(reqId, false, '执行异常: ' .. tostring(err))
+
+    if type(entry) == 'function' then
+        local ok, err = pcall(entry, reqId, data)
+        if not ok then
+            log('^1扩展动作执行异常: ' .. tostring(err) .. '^7')
+            replyAction(reqId, false, '执行异常: ' .. tostring(err))
+        end
+        return true
     end
+
+    pendingExternal[reqId] = action
+    SetTimeout(EXTERNAL_ACTION_TIMEOUT_MS, function()
+        local pending = pendingExternal[reqId]
+        if pending then
+            pendingExternal[reqId] = nil
+            replyAction(reqId, false, '动作无人处理: ' .. tostring(pending))
+        end
+    end)
+    TriggerEvent('zd_monitor:action', reqId, action, data)
     return true
 end
 
