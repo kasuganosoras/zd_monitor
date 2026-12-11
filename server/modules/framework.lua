@@ -84,13 +84,16 @@ local function menuCapabilities()
     local esx = fw.getESX()
     local qb, isQbx = fw.getQB()
     local hasFramework = (core ~= nil) or (esx ~= nil) or (qb ~= nil)
+    -- 框架判定优先级：真实框架 > zerodream_core。
+    -- zerodream_core 可以与 ESX / QBCore / QBox 并行运行（桥接模式），
+    -- 此时账户/物品的拥有者是底层框架，不能因为 core 存在就当成 zeroDream 独立框架。
     local framework = 'standalone'
-    if core then
-        framework = 'zerodream'
-    elseif esx then
+    if esx then
         framework = 'esx'
     elseif qb then
         framework = isQbx and 'qbox' or 'qbcore'
+    elseif core then
+        framework = 'zerodream'
     end
 
     local hasOxInv = GetResourceState('ox_inventory') == 'started'

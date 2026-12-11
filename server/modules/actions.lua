@@ -58,7 +58,9 @@ function ZDM.actions.handle(reqId, data)
         if okX then xp = resX end
     end
     local qbp, isQbx = nil, false
-    if src and not core and not xp then
+    -- 不再因为 zerodream_core 存在就跳过 QB 解析：core 可能只是桥接层，
+    -- 它没实现的动作（例如 set_status 读写 metadata）仍需要 qbp。
+    if src and not xp then
         qbp, isQbx = getQBPlayer(src)
     end
 

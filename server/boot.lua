@@ -184,11 +184,6 @@ local function collectPlayers()
                     displayName = tostring(xp.name)
                 end
             end
-        elseif core and core.Player and core.Player.GetData then
-            local ok, pdata = pcall(core.Player.GetData, id)
-            if ok and pdata and pdata.name and pdata.name ~= '' then
-                displayName = tostring(pdata.name)
-            end
         else
             local qbp = getQBPlayer(id)
             if qbp and qbp.PlayerData then
@@ -203,6 +198,12 @@ local function collectPlayers()
                     if full ~= '' then
                         displayName = full
                     end
+                end
+            elseif core and core.Player and core.Player.GetData then
+                -- zerodream_core 可能是桥接层：ESX / QBox 都认不出时才用它。
+                local okC, pdata = pcall(core.Player.GetData, id)
+                if okC and pdata and pdata.name and pdata.name ~= '' then
+                    displayName = tostring(pdata.name)
                 end
             end
         end
