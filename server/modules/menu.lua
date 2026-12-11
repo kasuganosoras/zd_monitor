@@ -371,9 +371,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             hour = math.floor(hour)
             minute = math.floor(minute)
             local ok, err = applyWorldTime(hour, minute)
-            if ok then
-                TriggerClientEvent('zd:client:notify', src, ('已将服务器时间设置为 %02d:%02d'):format(hour, minute))
-            else
+            if not ok then
                 TriggerClientEvent('zd:client:notify', src, '设置时间失败: ' .. tostring(err))
             end
             return
@@ -385,9 +383,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 return
             end
             local ok, err = applyWorldWeather(weather)
-            if ok then
-                TriggerClientEvent('zd:client:notify', src, '已将服务器天气设置为 ' .. weather)
-            else
+            if not ok then
                 TriggerClientEvent('zd:client:notify', src, '设置天气失败: ' .. tostring(err))
             end
             return
