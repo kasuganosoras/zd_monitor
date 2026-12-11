@@ -288,12 +288,22 @@ const GTA_PAINT_COLORS = [
   [135, '亮粉'], [136, '鲑鱼粉'], [137, '朱红粉'], [141, '黑蓝'], [142, '黑紫'], [145, '亮紫'], [148, '哑光紫'], [150, '熔岩红']
 ];
 
-const GTA_PAINT_PALETTE = (() => {
-  const names = new Map(GTA_PAINT_COLORS);
+// 颜色总数由客户端从游戏读取（info.maxColor）：原版 0-159，新版本追加变色龙等 160+。
+const GTA_PAINT_NAME_MAP = new Map(GTA_PAINT_COLORS);
+const paintPaletteCache = new Map();
+
+function paintPalette(maxColor) {
+  const parsed = Number(maxColor);
+  const max = Number.isFinite(parsed) ? Math.max(159, Math.min(255, Math.floor(parsed))) : 159;
+  if (paintPaletteCache.has(max)) return paintPaletteCache.get(max);
   const list = [];
-  for (let i = 0; i < 160; i += 1) list.push([i, names.get(i) || `颜色 #${i}`]);
+  for (let i = 0; i <= max; i += 1) {
+    const name = GTA_PAINT_NAME_MAP.get(i) || (i >= 160 ? `变色龙 #${i}` : `颜色 #${i}`);
+    list.push([i, name]);
+  }
+  paintPaletteCache.set(max, list);
   return list;
-})();
+}
 
 async function refreshVehModInfo() {
   const res = await postNUI('getVehicleModInfo');
@@ -1125,16 +1135,18 @@ function getMenuSpec(id) {
 
   if (id === 'vehColors') {
     const info = vehModInfo || {};
+    const palette = paintPalette(info.maxColor);
+    const maxColor = palette.length - 1;
     const paintLabel = (code) => {
       const n = Number(code);
       if (!Number.isFinite(n)) return '未设置';
-      const f = GTA_PAINT_PALETTE.find((c) => c[0] === n);
+      const f = palette.find((c) => c[0] === n);
       return f ? `${f[1]} (${f[0]})` : `#${n}`;
     };
     const stepPaint = (kind, cur, dir) => {
-      const idx = GTA_PAINT_PALETTE.findIndex((c) => c[0] === Number(cur));
-      const nextIdx = idx < 0 ? 0 : (idx + dir + GTA_PAINT_PALETTE.length) % GTA_PAINT_PALETTE.length;
-      applyVehMod({ action: 'setColor', kind, value: GTA_PAINT_PALETTE[nextIdx][0] });
+      const idx = palette.findIndex((c) => c[0] === Number(cur));
+      const nextIdx = idx < 0 ? 0 : (idx + dir + palette.length) % palette.length;
+      applyVehMod({ action: 'setColor', kind, value: palette[nextIdx][0] });
     };
     const askColorId = async () => {
       const kinds = [
@@ -1147,7 +1159,7 @@ function getMenuSpec(id) {
       ];
       const kind = await openPrompt({
         title: '按颜色 ID 设置 - 选择部位',
-        desc: '支持 GTA 全部颜色（0-159）',
+        desc: `支持游戏全部颜色（0-${maxColor}）`,
         defaultValue: 'primary',
         placeholder: '选择或输入部位标识',
         chips: kinds
@@ -1156,13 +1168,13 @@ function getMenuSpec(id) {
       const cur = info[kind];
       const idRaw = await openPrompt({
         title: `按颜色 ID 设置 - ${(kinds.find((k) => k.value === kind) || {}).label || kind}`,
-        desc: '输入 0-159 的颜色 ID，覆盖全部 GTA 颜色',
+        desc: `输入 0-${maxColor} 的颜色 ID，覆盖游戏全部颜色`,
         defaultValue: String(Number.isFinite(Number(cur)) ? Number(cur) : 0),
-        placeholder: '0-159',
+        placeholder: `0-${maxColor}`,
         chips: ['0', '12', '27', '42', '64', '111', '120', '145'].map((v) => ({ label: `#${v}`, value: v }))
       });
       const id = Number(String(idRaw || '').trim());
-      if (!Number.isInteger(id) || id < 0 || id > 159) return;
+      if (!Number.isInteger(id) || id < 0 || id > maxColor) return;
       applyVehMod({ action: 'setColor', kind, value: id });
     };
     const askRgb = async (kind, title) => {
@@ -1181,7 +1193,7 @@ function getMenuSpec(id) {
         { icon: 'gauge', label: '轮毂颜色 (Wheel)', stepperText: paintLabel(info.wheelColor), step: (d) => stepPaint('wheelColor', info.wheelColor, d) },
         { icon: 'sliders', label: '内饰颜色 (Interior)', stepperText: paintLabel(info.interiorColor), step: (d) => stepPaint('interiorColor', info.interiorColor, d) },
         { icon: 'sliders', label: '仪表盘颜色 (Dashboard)', stepperText: paintLabel(info.dashboardColor), step: (d) => stepPaint('dashboardColor', info.dashboardColor, d) },
-        { icon: 'hash', label: '按颜色 ID 设置 (0-159)', arrow: true, run: askColorId },
+        { icon: 'hash', label: `按颜色 ID 设置 (0-${maxColor})`, arrow: true, run: askColorId },
         { icon: 'hash', label: '自定义 RGB 主色调', arrow: true, run: () => askRgb('primary', '自定义主色调 RGB') },
         { icon: 'hash', label: '自定义 RGB 副色调', arrow: true, run: () => askRgb('secondary', '自定义副色调 RGB') },
         { icon: 'wind', label: '轮胎烟雾开关', toggleVal: Boolean(info.tireSmoke), run: () => applyVehMod({ action: 'toggleMod', slot: 20 }) },

@@ -891,6 +891,75 @@ local function getModLabel(veh, slot, idx)
     return ('#%d'):format(idx + 1)
 end
 
+-- 车辆颜色数量探测：GTA 原版 0-159，后续版本追加了变色龙等颜色（161+），
+-- 不同游戏版本 / carcols 扩展下上限不一致，这里直接从游戏读取。
+-- 做法：逐个测试 SetVehicleColours 后回读是否被接受，得到最大可用索引，
+-- 探测过程都在同一帧内完成（不会出现闪烁），结束后立即恢复原色并缓存结果。
+local PAINT_PROBE_LIMIT = 255
+local maxPaintIndexCache = nil
+
+local function applyPaintIndex(veh, kind, idx, pearl, allowModColor)
+    if kind == 'primary' then
+        local _, s = GetVehicleColours(veh)
+        SetVehicleColours(veh, idx, s)
+        if GetVehicleColours(veh) == idx then return true end
+        -- 部分版本（变色龙 / 扩展 carcols）需要走 mod color 才能写入
+        if allowModColor and idx >= 160 and SetVehicleModColor_1 and GetVehicleModColor_1 then
+            SetVehicleModColor_1(veh, 1, idx, pearl)
+            local _, c = GetVehicleModColor_1(veh)
+            if c == idx then return true end
+        end
+    elseif kind == 'secondary' then
+        local p = GetVehicleColours(veh)
+        SetVehicleColours(veh, p, idx)
+        local _, s = GetVehicleColours(veh)
+        if s == idx then return true end
+        if allowModColor and idx >= 160 and SetVehicleModColor_2 and GetVehicleModColor_2 then
+            SetVehicleModColor_2(veh, 1, idx, pearl)
+            local _, c = GetVehicleModColor_2(veh)
+            if c == idx then return true end
+        end
+    end
+    return false
+end
+
+local function probeMaxPaintIndex(veh)
+    if maxPaintIndexCache then return maxPaintIndexCache end
+    if not veh or veh == 0 or not DoesEntityExist(veh) then return 159 end
+    local ok, result = pcall(function()
+        SetVehicleModKit(veh, 0)
+        local p, s = GetVehicleColours(veh)
+        local pearl, wc = GetVehicleExtraColours(veh)
+        local mt1, c1, pl1 = nil, nil, nil
+        local mt2, c2, pl2 = nil, nil, nil
+        if GetVehicleModColor_1 then mt1, c1, pl1 = GetVehicleModColor_1(veh) end
+        if GetVehicleModColor_2 then mt2, c2, pl2 = GetVehicleModColor_2(veh) end
+
+        local best = 159
+        local miss = 0
+        for idx = 160, PAINT_PROBE_LIMIT do
+            if applyPaintIndex(veh, 'primary', idx, pearl, false) then
+                best = idx
+                miss = 0
+            else
+                miss = miss + 1
+                if miss >= 8 then break end
+            end
+        end
+
+        SetVehicleColours(veh, p, s)
+        SetVehicleExtraColours(veh, pearl, wc)
+        if mt1 and SetVehicleModColor_1 then SetVehicleModColor_1(veh, mt1, c1, pl1) end
+        if mt2 and SetVehicleModColor_2 then SetVehicleModColor_2(veh, mt2, c2, pl2) end
+        return best
+    end)
+    if not ok or type(result) ~= 'number' then
+        return 159
+    end
+    maxPaintIndexCache = result
+    return result
+end
+
 local function collectVehicleModInfo(veh)
     if not veh or veh == 0 or not DoesEntityExist(veh) then
         return nil
@@ -947,6 +1016,7 @@ local function collectVehicleModInfo(veh)
         customTires = GetVehicleModVariation(veh, 23) == 1 or GetVehicleModVariation(veh, 23) == true,
         primary = primary,
         secondary = secondary,
+        maxColor = probeMaxPaintIndex(veh),
         pearlescent = pearl,
         wheelColor = wheelCol,
         interiorColor = interiorCol,
@@ -1317,10 +1387,10 @@ RegisterNUICallback('vehModAction', function(data, cb)
         local pearl, wc = GetVehicleExtraColours(veh)
         if kind == 'primary' then
             ClearVehicleCustomPrimaryColour(veh)
-            SetVehicleColours(veh, val, s)
+            applyPaintIndex(veh, 'primary', val, pearl, true)
         elseif kind == 'secondary' then
             ClearVehicleCustomSecondaryColour(veh)
-            SetVehicleColours(veh, p, val)
+            applyPaintIndex(veh, 'secondary', val, pearl, true)
         elseif kind == 'pearlescent' then
             SetVehicleExtraColours(veh, val, wc)
         elseif kind == 'wheelColor' then
