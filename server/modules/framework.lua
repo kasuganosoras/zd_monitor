@@ -96,7 +96,10 @@ local function menuCapabilities()
     local hasOxInv = GetResourceState('ox_inventory') == 'started'
     local hasWechat = GetResourceState('zerodream_wechat') == 'started'
     local hasWelcome = GetResourceState('zerodream_welcome') == 'started'
-    local hasStatus = GetResourceState('esx_status') == 'started' or GetResourceState('ak47_ambulancejob') == 'started'
+    -- esx_status / ak47_ambulancejob 用独立资源存饥渴；QBox 用 qbx_core 的 metadata.hunger / thirst
+    local hasStatus = GetResourceState('esx_status') == 'started'
+        or GetResourceState('ak47_ambulancejob') == 'started'
+        or (qb ~= nil)
 
     local accounts = {}
     if framework == 'zerodream' then
