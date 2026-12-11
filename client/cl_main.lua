@@ -1,6 +1,8 @@
 local menuOpen = false
 local nuiTyping = false
 local cursorEnabled = false
+-- 前向声明：下面 zd:client:openMenu 会用到，具体实现在文件末尾。
+local resolveClientAdminUrl
 
 local function applyMenuFocus()
     if not menuOpen then
@@ -1560,7 +1562,7 @@ end, false)
 
 RegisterKeyMapping('zdadmin', '打开 ZDAdmin 完整管理面板', 'keyboard', 'I')
 
-local function resolveClientAdminUrl(rawUrl)
+resolveClientAdminUrl = function(rawUrl)
     local url = tostring(rawUrl or ''):gsub('/+$', '')
     local scheme, host, port = url:match('^(https?://)([^:/]+)(:%d+)')
     if not scheme then
