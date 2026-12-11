@@ -555,6 +555,32 @@ function getMenuSpec(id) {
       items.push({ icon: 'pkg', label: '背包物品管理', arrow: true, wide: 'menu', menu: 'playerItems', run: () => pushMenu('playerItems') });
     }
     if (hasPerm('players:edit')) {
+      items.push({
+        icon: 'car',
+        label: '给予车辆 (Give Vehicle)',
+        arrow: true,
+        run: async () => {
+          const modelRaw = await openPrompt({
+            title: `给予车辆 - ${p.name || ('ID ' + p.id)}`,
+            desc: '输入载具模型名（Spawn Name），将直接刷给该玩家',
+            placeholder: '例如 adder / sultan2 / police'
+          });
+          if (!modelRaw) return;
+          const model = String(modelRaw).trim();
+          if (!model) return;
+          const plateRaw = await openPrompt({
+            title: `给予车辆 (${model})`,
+            desc: '车牌号可选，留空则随机生成',
+            placeholder: '留空随机生成，最多 8 位',
+            defaultValue: ''
+          });
+          if (plateRaw === null) return;
+          const plate = String(plateRaw).replace(/[^0-9A-Za-z]/g, '').slice(0, 8);
+          postNUI('playerAction', { targetId: p.id, action: 'give_vehicle', payload: { model, plate } });
+        }
+      });
+    }
+    if (hasPerm('players:edit')) {
       items.push({ icon: 'user', label: '角色与载具控制', arrow: true, wide: 'menu', menu: 'playerCharVeh', run: () => pushMenu('playerCharVeh') });
     }
     if ((menuCaps.wechat || menuCaps.welcome || menuCaps.status) && hasPerm('players:edit')) {

@@ -1412,6 +1412,40 @@ RegisterNetEvent('zd:client:armour', function()
     SetPedArmour(ped, 100)
 end)
 
+RegisterNetEvent('zd:client:giveVehicle', function(model, plate)
+    local modelName = tostring(model or ''):gsub('%s+', '')
+    if modelName == '' then return end
+    local hash = GetHashKey(modelName)
+    if not (IsModelInCdimage(hash) and IsModelAVehicle(hash)) then
+        notify('管理员发放载具失败：无效的载具模型 ' .. modelName)
+        return
+    end
+    RequestModel(hash)
+    local tries = 0
+    while not HasModelLoaded(hash) and tries < 200 do
+        Wait(25)
+        tries = tries + 1
+    end
+    if not HasModelLoaded(hash) then
+        notify('载具模型加载超时: ' .. modelName)
+        return
+    end
+    local ped = PlayerPedId()
+    local c = GetEntityCoords(ped)
+    local h = GetEntityHeading(ped)
+    local veh = CreateVehicle(hash, c.x, c.y, c.z + 0.5, h, true, false)
+    SetModelAsNoLongerNeeded(hash)
+    local plateText = tostring(plate or ''):sub(1, 8)
+    if plateText ~= '' then
+        SetVehicleNumberPlateText(veh, plateText)
+    end
+    SetVehicleOnGroundProperly(veh)
+    SetVehicleHasBeenOwnedByPlayer(veh, true)
+    SetPedIntoVehicle(ped, veh, -1)
+    Wait(50)
+    notify(('管理员已为你发放载具 %s（车牌 %s）'):format(modelName, plateText))
+end)
+
 RegisterNetEvent('zd:client:freeze', function(state)
     FreezeEntityPosition(PlayerPedId(), state)
 end)
