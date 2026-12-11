@@ -28,5 +28,3 @@ RegisterNetEvent('zd_monitor:openWebAdminRequest', function()
         TriggerClientEvent('zd:client:notify', src, '请求后台鉴权失败，请确认 ZDAdmin 正在运行')
     end)
 end)
-
-ZDM.log('适配模块已加载: webauth')

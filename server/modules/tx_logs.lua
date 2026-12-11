@@ -275,5 +275,3 @@ CreateThread(function()
         flushTxLogs()
     end
 end)
-
-ZDM.log('适配模块已加载: tx_logs')

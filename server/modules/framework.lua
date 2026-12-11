@@ -140,5 +140,3 @@ ZDM.lib.resolveIdentity = resolveIdentity
 ZDM.lib.reviveOrHealTarget = reviveOrHealTarget
 ZDM.lib.notify = notify
 ZDM.lib.menuCapabilities = menuCapabilities
-
-ZDM.log('适配模块已加载: framework')

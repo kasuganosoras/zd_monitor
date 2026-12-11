@@ -43,5 +43,3 @@ RegisterNetEvent('ice_chat:sendMessage', function(text)
     if not src or src <= 0 then return end
     emitInGameChat(src, GetPlayerName(src), text)
 end)
-
-ZDM.log('适配模块已加载: chat')

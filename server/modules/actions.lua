@@ -585,5 +585,3 @@ function ZDM.actions.handle(reqId, data)
 
     return replyAction(reqId, false, '未知操作: ' .. action)
 end
-
-ZDM.log('适配模块已加载: actions')

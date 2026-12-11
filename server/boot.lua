@@ -411,10 +411,9 @@ CreateThread(function()
                         if st.activeChallenge and (now - (st.challengeSentAt or now)) > HB_ACK_TIMEOUT_SEC then
                             st.activeChallenge = nil
                             st.miss = (st.miss or 0) + 1
-                            local pName = GetPlayerName(pid) or 'Unknown'
-                            log(('玩家 [%d] %s 第 %d/%d 次未响应客户端探测（可能卡顿或 zd_monitor 客户端未运行）')
-                                :format(pid, pName, st.miss, HB_MAX_MISS))
                             if HB_KICK_ENABLED and st.miss >= HB_MAX_MISS then
+                                log(('玩家 [%d] %s 连续 %d 次未响应客户端探测，已断开')
+                                    :format(pid, GetPlayerName(pid) or 'Unknown', st.miss))
                                 clientHeartbeats[pid] = nil
                                 DropPlayer(pid, '[ZDAdmin] 长时间未响应 zd_monitor 客户端探测，请重新连接；若反复出现请联系管理员检查 zd_monitor 资源。')
                             elseif now >= (st.nextChallengeAt or 0) then
@@ -516,4 +515,4 @@ CreateThread(function()
     end
 end)
 
-log(('服务端内核已启动（资源 %s），适配模块见 server/modules/'):format(RES))
+log('服务端已启动')

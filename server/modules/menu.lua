@@ -251,5 +251,3 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
         end
     end)
 end)
-
-ZDM.log('适配模块已加载: menu')
