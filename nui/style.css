@@ -1260,6 +1260,49 @@ body {
   min-height: 0;
 }
 
+/* 弹窗内的二级菜单导航 */
+.roster-modal-subnav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: -4px;
+}
+
+.roster-subnav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid #252d3c;
+  background: #161b25;
+  color: #b9c6d6;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.roster-subnav-btn:hover {
+  background: #1a2431;
+  border-color: #2f6f96;
+  color: #eaf3fb;
+}
+
+.roster-subnav-btn kbd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+
+.roster-modal-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
 .roster-modal-actions::-webkit-scrollbar {
   width: 4px;
 }

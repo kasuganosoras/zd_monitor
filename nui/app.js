@@ -82,6 +82,9 @@ const rosterModalNameEl = document.getElementById('roster-modal-name');
 const rosterModalMetaEl = document.getElementById('roster-modal-meta');
 const rosterModalAvatarEl = document.getElementById('roster-modal-avatar');
 const rosterModalCloseBtn = document.getElementById('roster-modal-close');
+const rosterModalSubnavEl = document.getElementById('roster-modal-subnav');
+const rosterModalSubtitleEl = document.getElementById('roster-modal-subtitle');
+const rosterModalBackBtn = document.getElementById('roster-modal-back');
 
 if (logoFallback) logoFallback.innerHTML = lucideSvg('server');
 if (refreshBtn) refreshBtn.innerHTML = lucideSvg('rotateCw');
@@ -139,6 +142,7 @@ let selectedPlayer = null;
 let rosterOpen = false;
 let rosterQuery = '';
 let rosterModalPlayer = null;
+let rosterModalNode = 'playerActions';
 let vehModInfo = null;
 let vehInVehicle = false;
 let webLoaded = false;
@@ -540,16 +544,16 @@ function getMenuSpec(id) {
       }
     }
     if (menuCaps.money && hasPerm('players:edit')) {
-      items.push({ icon: 'wallet', label: '资金与账户管理', arrow: true, wide: 'menu', run: () => pushMenu('playerMoney') });
+      items.push({ icon: 'wallet', label: '资金与账户管理', arrow: true, wide: 'menu', menu: 'playerMoney', run: () => pushMenu('playerMoney') });
     }
     if (menuCaps.items && hasPerm('players:inventory')) {
-      items.push({ icon: 'pkg', label: '背包物品管理', arrow: true, wide: 'menu', run: () => pushMenu('playerItems') });
+      items.push({ icon: 'pkg', label: '背包物品管理', arrow: true, wide: 'menu', menu: 'playerItems', run: () => pushMenu('playerItems') });
     }
     if (hasPerm('players:edit')) {
-      items.push({ icon: 'user', label: '角色与载具控制', arrow: true, wide: 'menu', run: () => pushMenu('playerCharVeh') });
+      items.push({ icon: 'user', label: '角色与载具控制', arrow: true, wide: 'menu', menu: 'playerCharVeh', run: () => pushMenu('playerCharVeh') });
     }
     if ((menuCaps.wechat || menuCaps.welcome || menuCaps.status) && hasPerm('players:edit')) {
-      items.push({ icon: 'sparkles', label: '框架扩展功能', arrow: true, wide: 'menu', run: () => pushMenu('playerExt') });
+      items.push({ icon: 'sparkles', label: '框架扩展功能', arrow: true, wide: 'menu', menu: 'playerExt', run: () => pushMenu('playerExt') });
     }
     if (hasPerm('players:ban')) {
       items.push(
@@ -1488,8 +1492,7 @@ function resetRosterUI() {
 
 function openRoster() {
   if (!panel || panel.classList.contains('hidden') || !rosterView) return;
-  if (rosterModalEl) rosterModalEl.classList.add('hidden');
-  rosterModalPlayer = null;
+  closeRosterModal();
   rosterOpen = true;
   rosterQuery = '';
   if (rosterSearchEl) rosterSearchEl.value = '';
@@ -1518,6 +1521,8 @@ function exitRoster() {
 
 function closeRosterModal() {
   rosterModalPlayer = null;
+  rosterModalNode = 'playerActions';
+  if (rosterModalSubnavEl) rosterModalSubnavEl.classList.add('hidden');
   if (rosterModalEl) rosterModalEl.classList.add('hidden');
 }
 
@@ -1525,45 +1530,68 @@ function openRosterModal(player) {
   if (!player || !rosterModalEl) return;
   selectedPlayer = player;
   rosterModalPlayer = player;
-  const items = (getMenuSpec('playerActions').items || []).slice();
+  rosterModalNode = 'playerActions';
   if (rosterModalAvatarEl) rosterModalAvatarEl.textContent = rosterInitial(player.name);
   if (rosterModalNameEl) rosterModalNameEl.textContent = player.name || `ID ${player.id}`;
   if (rosterModalMetaEl) {
     rosterModalMetaEl.innerHTML = `<span class="roster-id">#${escapeHtml(player.id)}</span><span class="roster-dot">·</span><span class="roster-ping ${rosterPingClass(player.ping)}">${Number(player.ping) || 0} ms</span>${player.inVehicle ? '<span class="roster-dot">·</span><span>驾车中</span>' : ''}`;
   }
-  if (rosterModalActionsEl) {
-    rosterModalActionsEl.innerHTML = '';
-    if (items.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'roster-empty';
-      empty.textContent = '当前没有可用的快捷操作';
-      rosterModalActionsEl.appendChild(empty);
-    }
-    for (const item of items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'roster-action' + (item.danger ? ' danger' : '');
-      btn.innerHTML = `
-        <span class="roster-action-icon">${lucideSvg(item.icon)}</span>
-        <span class="roster-action-label">${escapeHtml(item.label)}</span>
-        ${item.arrow ? `<span class="roster-action-arrow">${lucideSvg('chevronRight')}</span>` : ''}
-      `;
-      btn.addEventListener('click', () => {
-        closeRosterModal();
-        if (item.wide === 'menu') {
-          exitRoster();
-          if (item.run) item.run();
-          return;
-        }
-        if (item.run) item.run();
-        else if (item.step) item.step(1);
-        // 执行直接动作后回到普通菜单，恢复游戏输入
-        exitRoster();
-      });
-      rosterModalActionsEl.appendChild(btn);
-    }
-  }
   rosterModalEl.classList.remove('hidden');
+  renderRosterModalActions();
+}
+
+// 在弹窗内部渲染玩家操作（含二级菜单），所有操作都在弹窗内完成
+function renderRosterModalActions() {
+  const player = rosterModalPlayer;
+  if (!player || !rosterModalActionsEl) return;
+  const spec = getMenuSpec(rosterModalNode);
+  const items = (spec.items || []).slice();
+  const isRoot = rosterModalNode === 'playerActions';
+
+  if (rosterModalSubnavEl) rosterModalSubnavEl.classList.toggle('hidden', isRoot);
+  if (rosterModalSubtitleEl) rosterModalSubtitleEl.textContent = isRoot ? '' : spec.breadcrumb || '';
+
+  rosterModalActionsEl.innerHTML = '';
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'roster-empty';
+    empty.textContent = '当前没有可用的操作';
+    rosterModalActionsEl.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'roster-action' + (item.danger ? ' danger' : '');
+    btn.innerHTML = `
+      <span class="roster-action-icon">${lucideSvg(item.icon)}</span>
+      <span class="roster-action-label">${escapeHtml(item.label)}</span>
+      ${item.arrow ? `<span class="roster-action-arrow">${lucideSvg('chevronRight')}</span>` : ''}
+    `;
+    btn.addEventListener('click', async () => {
+      // 二级菜单：留在弹窗内切换到对应的操作列表
+      if (item.menu) {
+        rosterModalNode = item.menu;
+        renderRosterModalActions();
+        return;
+      }
+      // 兼容未标注 menu 的旧式子菜单
+      if (item.wide === 'menu') {
+        closeRosterModal();
+        exitRoster();
+        if (item.run) item.run();
+        return;
+      }
+      try {
+        if (item.run) await item.run();
+        else if (item.step) item.step(1);
+      } catch (err) {
+        console.error('[zd_monitor] 玩家操作执行失败', err);
+      }
+      // 直接动作完成后保持弹窗打开，方便连续操作
+    });
+    rosterModalActionsEl.appendChild(btn);
+  }
 }
 
 if (rosterGrid) {
@@ -1584,6 +1612,16 @@ if (rosterSearchEl) {
 if (rosterRefreshBtn) rosterRefreshBtn.addEventListener('click', () => postNUI('refreshPlayers'));
 if (rosterBackBtn) rosterBackBtn.addEventListener('click', exitRoster);
 if (rosterModalCloseBtn) rosterModalCloseBtn.addEventListener('click', closeRosterModal);
+if (rosterModalBackBtn) {
+  rosterModalBackBtn.addEventListener('click', () => {
+    if (rosterModalNode !== 'playerActions') {
+      rosterModalNode = 'playerActions';
+      renderRosterModalActions();
+      return;
+    }
+    closeRosterModal();
+  });
+}
 if (rosterModalEl) {
   rosterModalEl.addEventListener('click', (e) => {
     if (e.target === rosterModalEl) closeRosterModal();
@@ -1617,6 +1655,21 @@ window.addEventListener('message', (ev) => {
   } else if (d.type === 'players') {
     cachedPlayers = d.players || [];
     if (rosterOpen) renderRoster();
+    // 弹窗打开时同步玩家信息；玩家已离线则直接关闭弹窗
+    if (rosterModalPlayer && rosterModalEl && !rosterModalEl.classList.contains('hidden')) {
+      const fresh = (cachedPlayers || []).find((p) => Number(p.id) === Number(rosterModalPlayer.id));
+      if (!fresh) {
+        closeRosterModal();
+      } else {
+        rosterModalPlayer = fresh;
+        selectedPlayer = fresh;
+        if (rosterModalNameEl) rosterModalNameEl.textContent = fresh.name || `ID ${fresh.id}`;
+        if (rosterModalMetaEl) {
+          rosterModalMetaEl.innerHTML = `<span class="roster-id">#${escapeHtml(fresh.id)}</span><span class="roster-dot">·</span><span class="roster-ping ${rosterPingClass(fresh.ping)}">${Number(fresh.ping) || 0} ms</span>${fresh.inVehicle ? '<span class="roster-dot">·</span><span>驾车中</span>' : ''}`;
+        }
+        renderRosterModalActions();
+      }
+    }
     if (currentNode().id === 'players' || currentNode().id === 'root') {
       renderMenu();
     }
