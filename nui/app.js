@@ -47,6 +47,8 @@ const LUCIDE_PATHS = {
   lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   shieldAlert: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   pkg: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
   skull: '<circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M8 20v2h8v-2"/><path d="m12.5 17-.5-1-.5 1h1z"/><path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/>'
 };
@@ -1261,6 +1263,66 @@ function getMenuSpec(id) {
     };
   }
 
+  if (id === 'worldTime') {
+    if (!menuCaps.time) {
+      return { breadcrumb: '主菜单 › 其他功能选项 › 时间与天气', items: [] };
+    }
+    const info = menuCaps.timeInfo || {};
+    const weatherTypes = Array.isArray(menuCaps.weatherTypes) ? menuCaps.weatherTypes : [];
+    const pad = (n) => String(n).padStart(2, '0');
+    const curTime = `${pad(info.hour || 0)}:${pad(info.minute || 0)}`;
+    const weatherLabel = (id) => {
+      const hit = weatherTypes.find((w) => w.id === String(id || '').toLowerCase());
+      return hit ? hit.label : (id || '未知');
+    };
+    const curWeather = info.weather ? weatherLabel(info.weather) : '未知';
+    const applyTime = async () => {
+      const raw = await openPrompt({
+        title: '设置服务器时间',
+        desc: `当前时间 ${curTime}（24 小时制），输入时:分`,
+        defaultValue: curTime,
+        placeholder: '例如 12:00',
+        chips: ['06:00', '08:00', '12:00', '18:00', '21:00', '00:00'].map((v) => ({ label: v, value: v }))
+      });
+      if (!raw) return;
+      const m = String(raw).trim().match(/^(\d{1,2})(?:\s*[:：]\s*(\d{1,2}))?$/);
+      if (!m) return;
+      const hour = Number(m[1]);
+      const minute = Number(m[2] || 0);
+      if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return;
+      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), hour, minute };
+      postNUI('worldAction', { action: 'setWorldTime', payload: { hour, minute } });
+      renderMenu();
+    };
+    const applyWeather = async () => {
+      const common = ['extrasunny', 'clear', 'clouds', 'overcast', 'rain', 'thunder', 'foggy', 'snow'];
+      const chips = weatherTypes.length > 0
+        ? weatherTypes.filter((w) => common.includes(w.id)).map((w) => ({ label: w.label, value: w.id }))
+        : common.map((v) => ({ label: v, value: v }));
+      const raw = await openPrompt({
+        title: '设置服务器天气',
+        desc: `当前天气 ${curWeather}，可选择常用天气或输入天气 ID`,
+        defaultValue: info.weather || (weatherTypes[0] && weatherTypes[0].id) || '',
+        placeholder: '例如 clear / rain / thunder',
+        chips
+      });
+      if (!raw) return;
+      const id = String(raw).trim().toLowerCase();
+      if (!id) return;
+      menuCaps.timeInfo = { ...(menuCaps.timeInfo || {}), weather: id };
+      postNUI('worldAction', { action: 'setWorldWeather', payload: { weather: id } });
+      renderMenu();
+    };
+    return {
+      breadcrumb: '主菜单 › 其他功能选项 › 时间与天气',
+      items: [
+        { icon: 'clock', label: '设置服务器时间', sub: `当前 ${curTime}`, arrow: true, run: applyTime },
+        { icon: 'cloud', label: '设置服务器天气', sub: `当前 ${curWeather}`, arrow: true, run: applyWeather },
+        { icon: 'server', label: `由 ${menuCaps.timeProvider || '同步资源'} 提供`, disabled: true }
+      ]
+    };
+  }
+
   if (id === 'miscOpts') {
     const items = [];
     if (hasPerm(['settings:edit', 'server:chat'])) {
@@ -1359,6 +1421,19 @@ function getMenuSpec(id) {
           if (!amount || amount <= 0) return;
           postNUI('worldAction', { action: 'giveAllItem', payload: { item, amount } });
         }
+      });
+    }
+    if (menuCaps.time && hasPerm('settings:edit')) {
+      const info = menuCaps.timeInfo || {};
+      const pad = (n) => String(n).padStart(2, '0');
+      const timeText = `${pad(info.hour || 0)}:${pad(info.minute || 0)}`;
+      const weatherText = info.weather || '未知';
+      items.push({
+        icon: 'clock',
+        label: '时间与天气',
+        sub: `${timeText} · ${weatherText}（${menuCaps.timeProvider || '同步资源'}）`,
+        arrow: true,
+        run: () => pushMenu('worldTime')
       });
     }
     if (hasPerm(['players:edit', 'settings:edit'])) {

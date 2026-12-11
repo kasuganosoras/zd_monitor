@@ -17,6 +17,8 @@ local PLAYERS_PERMS = {
     giveAllMoney = 'players:edit',
     giveAllAccount = 'players:edit',
     giveAllItem = 'players:inventory',
+    setWorldTime = 'settings:edit',
+    setWorldWeather = 'settings:edit',
     ['goto'] = 'players:view',
     spectate = 'players:view',
     bring = 'players:edit',
@@ -195,6 +197,41 @@ local function giveAll(action, payload)
     return okCount, failCount, ('物品 %s x%d'):format(item, amount)
 end
 
+--------------------------------------------------------------------------------
+-- 时间与天气：优先 cd_easytime，其次 zerodream_weather
+--------------------------------------------------------------------------------
+
+local function canonicalWeather(raw)
+    local lower = tostring(raw or ''):lower()
+    if lower == '' then return nil end
+    for _, w in ipairs(ZDM.lib.weatherCatalog()) do
+        if w.id == lower then return lower end
+    end
+    return nil
+end
+
+local function applyWorldTime(hour, minute)
+    local provider = ZDM.lib.getTimeProvider()
+    if provider == 'cd_easytime' then
+        return pcall(function() exports.cd_easytime:SetTime(hour, minute) end)
+    elseif provider == 'zerodream_weather' then
+        local okT, t = pcall(function() return exports.zerodream_weather:getTime() end)
+        local day = (okT and type(t) == 'table') and (tonumber(t.day) or 0) or 0
+        return pcall(function() exports.zerodream_weather:setTime(day, hour, minute, 0, 0.0, false) end)
+    end
+    return false, '未检测到 cd_easytime 或 zerodream_weather'
+end
+
+local function applyWorldWeather(weather)
+    local provider = ZDM.lib.getTimeProvider()
+    if provider == 'cd_easytime' then
+        return pcall(function() exports.cd_easytime:SetWeather(weather:upper()) end)
+    elseif provider == 'zerodream_weather' then
+        return pcall(function() exports.zerodream_weather:setWeather(weather, 10.0, false, false) end)
+    end
+    return false, '未检测到 cd_easytime 或 zerodream_weather'
+end
+
 -- 先看游戏内 ACE，再回退到面板的 /admin-check
 local function checkAdminAccess(src, cb)
     if IsPlayerAceAllowed(src, 'zdadmin.menu') or IsPlayerAceAllowed(src, 'command') then
@@ -322,6 +359,37 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 msg = msg .. ('（%d 人失败）'):format(failCount)
             end
             TriggerClientEvent('zd:client:notify', src, msg)
+            return
+        elseif action == 'setWorldTime' then
+            local payload = type(extra) == 'table' and extra or {}
+            local hour = tonumber(payload.hour)
+            local minute = tonumber(payload.minute) or 0
+            if not hour or hour < 0 or hour > 23 or minute < 0 or minute > 59 then
+                TriggerClientEvent('zd:client:notify', src, '时间格式无效：小时 0-23，分钟 0-59')
+                return
+            end
+            hour = math.floor(hour)
+            minute = math.floor(minute)
+            local ok, err = applyWorldTime(hour, minute)
+            if ok then
+                TriggerClientEvent('zd:client:notify', src, ('已将服务器时间设置为 %02d:%02d'):format(hour, minute))
+            else
+                TriggerClientEvent('zd:client:notify', src, '设置时间失败: ' .. tostring(err))
+            end
+            return
+        elseif action == 'setWorldWeather' then
+            local payload = type(extra) == 'table' and extra or {}
+            local weather = canonicalWeather(payload.weather)
+            if not weather then
+                TriggerClientEvent('zd:client:notify', src, '未知天气类型')
+                return
+            end
+            local ok, err = applyWorldWeather(weather)
+            if ok then
+                TriggerClientEvent('zd:client:notify', src, '已将服务器天气设置为 ' .. weather)
+            else
+                TriggerClientEvent('zd:client:notify', src, '设置天气失败: ' .. tostring(err))
+            end
             return
         elseif action == 'clearArea' then
             local ped = GetPlayerPed(src)

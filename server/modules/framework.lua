@@ -83,6 +83,73 @@ local function notify(src, msg)
     end
 end
 
+-- 时间/天气资源探针：优先 cd_easytime，其次 zerodream_weather
+local function getTimeProvider()
+    if GetResourceState('cd_easytime') == 'started' then return 'cd_easytime' end
+    if GetResourceState('zerodream_weather') == 'started' then return 'zerodream_weather' end
+    return nil
+end
+
+-- 常用天气类型（两个资源都支持这些 GTA 天气，调用时按提供者转换大小写）
+local WEATHER_TYPES = {
+    { id = 'extrasunny', label = '晴天 (extrasunny)' },
+    { id = 'clear', label = '晴朗 (clear)' },
+    { id = 'neutral', label = '中性 (neutral)' },
+    { id = 'smog', label = '雾霾 (smog)' },
+    { id = 'foggy', label = '大雾 (foggy)' },
+    { id = 'overcast', label = '阴天 (overcast)' },
+    { id = 'clouds', label = '多云 (clouds)' },
+    { id = 'clearing', label = '转晴 (clearing)' },
+    { id = 'rain', label = '下雨 (rain)' },
+    { id = 'thunder', label = '雷雨 (thunder)' },
+    { id = 'snow', label = '下雪 (snow)' },
+    { id = 'blizzard', label = '暴雪 (blizzard)' },
+    { id = 'snowlight', label = '小雪 (snowlight)' },
+    { id = 'xmas', label = '圣诞 (xmas)' },
+    { id = 'halloween', label = '万圣节 (halloween)' }
+}
+
+local function weatherCatalog()
+    if not getTimeProvider() then return {} end
+    local list = {}
+    for _, w in ipairs(WEATHER_TYPES) do
+        list[#list + 1] = { id = w.id, label = w.label }
+    end
+    return list
+end
+
+-- 读取当前时间/天气，供快捷菜单展示；失败时返回 nil，不影响设置功能
+local function getWorldInfo()
+    local provider = getTimeProvider()
+    if provider == 'cd_easytime' then
+        local ok, data = pcall(function() return exports.cd_easytime:GetAllData() end)
+        if ok and type(data) == 'table' then
+            return {
+                hour = tonumber(data.hours) or 0,
+                minute = tonumber(data.mins) or 0,
+                weather = tostring(data.weather or ''):lower(),
+                frozen = data.freeze == true
+            }
+        end
+    elseif provider == 'zerodream_weather' then
+        local okT, t = pcall(function() return exports.zerodream_weather:getTime() end)
+        local okW, w = pcall(function() return exports.zerodream_weather:getWeather() end)
+        if okT and type(t) == 'table' then
+            return {
+                hour = tonumber(t.hour) or 0,
+                minute = tonumber(t.minute) or 0,
+                weather = okW and tostring(w or ''):lower() or '',
+                frozen = false
+            }
+        end
+    end
+    return nil
+end
+
+ZDM.lib.getTimeProvider = getTimeProvider
+ZDM.lib.weatherCatalog = weatherCatalog
+ZDM.lib.getWorldInfo = getWorldInfo
+
 -- 游戏内快捷菜单的能力声明：前端据此决定显示哪些页签/按钮
 local function menuCapabilities()
     local core = fw.getCore()
@@ -102,6 +169,7 @@ local function menuCapabilities()
     end
 
     local hasOxInv = GetResourceState('ox_inventory') == 'started'
+    local timeProvider = getTimeProvider()
     local hasWechat = GetResourceState('zerodream_wechat') == 'started'
     local hasWelcome = GetResourceState('zerodream_welcome') == 'started'
     -- esx_status / ak47_ambulancejob 用独立资源存饥渴；QBox 用 qbx_core 的 metadata.hunger / thirst
@@ -137,7 +205,12 @@ local function menuCapabilities()
         accounts = accounts,
         wechat = hasWechat,
         welcome = hasWelcome,
-        status = hasStatus
+        status = hasStatus,
+        timeProvider = timeProvider,
+        time = timeProvider ~= nil,
+        weather = timeProvider ~= nil,
+        timeInfo = getWorldInfo(),
+        weatherTypes = weatherCatalog()
     }
 end
 
