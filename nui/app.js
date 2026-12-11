@@ -479,13 +479,6 @@ function getFilteredPlayers() {
   return cachedPlayers.filter((p) => !q || String(p.id).includes(q) || (p.name || '').toLowerCase().includes(q));
 }
 
-function worldEnvSummary() {
-  if (!menuCaps.time) return '';
-  const info = menuCaps.timeInfo || {};
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(info.hour || 0)}:${pad(info.minute || 0)} · ${info.weather || '未知'}（${menuCaps.timeProvider || '同步资源'}）`;
-}
-
 function getMenuSpec(id) {
   if (id === 'root') {
     const items = [];
@@ -497,7 +490,7 @@ function getMenuSpec(id) {
       { icon: 'car', label: '载具相关选项', arrow: true, run: async () => { await refreshVehModInfo(); menuState.inVehicle = vehInVehicle; pushMenu('vehicleOpts'); } }
     );
     if (menuCaps.time && hasPerm('settings:edit')) {
-      items.push({ icon: 'cloud', label: '世界环境', sub: worldEnvSummary(), arrow: true, run: () => pushMenu('worldTime') });
+      items.push({ icon: 'cloud', label: '世界环境选项', arrow: true, run: () => pushMenu('worldTime') });
     }
     items.push({ icon: 'sliders', label: '其他功能选项', arrow: true, run: () => pushMenu('miscOpts') });
     return {
@@ -1275,7 +1268,7 @@ function getMenuSpec(id) {
 
   if (id === 'worldTime') {
     if (!menuCaps.time) {
-      return { breadcrumb: '主菜单 › 世界环境', items: [] };
+      return { breadcrumb: '主菜单 › 世界环境选项', items: [] };
     }
     const info = menuCaps.timeInfo || {};
     const weatherTypes = Array.isArray(menuCaps.weatherTypes) ? menuCaps.weatherTypes : [];
@@ -1324,7 +1317,7 @@ function getMenuSpec(id) {
       renderMenu();
     };
     return {
-      breadcrumb: '主菜单 › 世界环境',
+      breadcrumb: '主菜单 › 世界环境选项',
       items: [
         { icon: 'clock', label: '设置服务器时间', sub: `当前 ${curTime}`, arrow: true, run: applyTime },
         { icon: 'cloud', label: '设置服务器天气', sub: `当前 ${curWeather}`, arrow: true, run: applyWeather },
