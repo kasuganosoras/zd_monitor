@@ -496,9 +496,18 @@ function getFilteredPlayers() {
   return cachedPlayers.filter((p) => !q || String(p.id).includes(q) || (p.name || '').toLowerCase().includes(q));
 }
 
+function stopSpectateNow() {
+  menuState.spectating = false;
+  postNUI('selfAction', { action: 'stopSpectate' });
+  renderMenu();
+}
+
 function getMenuSpec(id) {
   if (id === 'root') {
     const items = [];
+    if (menuState.spectating) {
+      items.push({ icon: 'eyeOff', label: '退出当前观战', danger: true, run: () => stopSpectateNow() });
+    }
     if (hasPerm('players:view')) {
       items.push({ icon: 'users', label: '在线玩家列表', rightText: `${cachedPlayers.length} 人`, arrow: true, run: () => pushMenu('players') });
     }
@@ -549,11 +558,19 @@ function getMenuSpec(id) {
         if (!res) return;
         extra = res;
       }
-      if (act === 'spectate') menuState.spectating = true;
+      if (act === 'spectate') {
+        menuState.spectating = true;
+      }
       postNUI('playerAction', { targetId: p.id, action: act, extra, payload });
+      if (act === 'spectate') {
+        renderMenu();
+      }
     };
     const isSelf = myServerId !== null && Number(p.id) === Number(myServerId);
     const items = [];
+    if (menuState.spectating) {
+      items.push({ icon: 'eyeOff', label: '退出当前观战 (Stop Spectate)', danger: true, run: () => stopSpectateNow() });
+    }
     if (!isSelf) {
       if (hasPerm('players:view')) {
         items.push({ icon: 'mapPin', label: '传送到该玩家 (Go To)', run: () => exec('goto') });
@@ -561,7 +578,7 @@ function getMenuSpec(id) {
       if (hasPerm('players:edit')) {
         items.push({ icon: 'magnet', label: '召唤到身边 (Bring)', run: () => exec('bring') });
       }
-      if (hasPerm('players:view')) {
+      if (hasPerm('players:view') && !menuState.spectating) {
         items.push({ icon: 'eye', label: '观战该玩家 (Spectate)', run: () => exec('spectate') });
       }
     }
@@ -1910,6 +1927,11 @@ window.addEventListener('message', (ev) => {
     if (webOverlay) webOverlay.classList.add('hidden');
   } else if (d.type === 'cursorState') {
     if (panel) panel.classList.toggle('cursor-active', Boolean(d.enabled));
+  } else if (d.type === 'spectateState') {
+    menuState.spectating = Boolean(d.spectating);
+    if (panel && !panel.classList.contains('hidden')) {
+      renderMenu();
+    }
   } else if (d.type === 'closeMenu') {
     resetRosterUI();
     if (panel) {

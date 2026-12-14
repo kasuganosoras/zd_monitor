@@ -498,8 +498,16 @@ function ZDM.actions.handle(reqId, data)
             core.Player.AddItem(src, item, amt, data.reason or 'admin_panel')
         elseif GetResourceState('ox_inventory') == 'started' then
             exports.ox_inventory:AddItem(src, item, math.floor(amt))
-        elseif xp and xp.addInventoryItem then
-            xp.addInventoryItem(item, math.floor(amt))
+        elseif xp then
+            if item:upper():sub(1, 7) == 'WEAPON_' and xp.addWeapon then
+                local ammo = math.floor(amt)
+                if ammo <= 1 then ammo = 120 end
+                xp.addWeapon(item:upper(), ammo)
+            elseif xp.addInventoryItem then
+                xp.addInventoryItem(item, math.floor(amt))
+            else
+                return replyAction(reqId, false, '游戏框架未就绪')
+            end
         else
             return replyAction(reqId, false, '游戏框架未就绪')
         end
@@ -513,8 +521,14 @@ function ZDM.actions.handle(reqId, data)
             core.Player.RemoveItem(src, item, amt, data.reason or 'admin_panel')
         elseif GetResourceState('ox_inventory') == 'started' then
             exports.ox_inventory:RemoveItem(src, item, math.floor(amt))
-        elseif xp and xp.removeInventoryItem then
-            xp.removeInventoryItem(item, math.floor(amt))
+        elseif xp then
+            if item:upper():sub(1, 7) == 'WEAPON_' and xp.removeWeapon then
+                xp.removeWeapon(item:upper())
+            elseif xp.removeInventoryItem then
+                xp.removeInventoryItem(item, math.floor(amt))
+            else
+                return replyAction(reqId, false, '游戏框架未就绪')
+            end
         else
             return replyAction(reqId, false, '游戏框架未就绪')
         end

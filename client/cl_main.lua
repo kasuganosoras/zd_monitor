@@ -38,6 +38,26 @@ local menuRight = false
 local spectatingId = nil
 local savedSpectateCoords = nil
 
+local function stopSpectating(silent)
+    if not spectatingId then return end
+    local ped = PlayerPedId()
+    spectatingId = nil
+    NetworkSetInSpectatorMode(false, ped)
+    if savedSpectateCoords then
+        RequestCollisionAtCoord(savedSpectateCoords.x, savedSpectateCoords.y, savedSpectateCoords.z)
+        SetEntityCoordsNoOffset(ped, savedSpectateCoords.x, savedSpectateCoords.y, savedSpectateCoords.z, false, false, false)
+    end
+    SetEntityCollision(ped, not noclip, not noclip)
+    FreezeEntityPosition(ped, noclip)
+    SetEntityInvincible(ped, noclip or godmode)
+    SetEntityVisible(ped, not invisible, false)
+    savedSpectateCoords = nil
+    SendNUIMessage({ type = 'spectateState', spectating = false })
+    if not silent then
+        notify('已退出观战模式')
+    end
+end
+
 -- 管理员权限缓存（快捷菜单打开 / 服务器下发时更新，用于 Insert 快捷键与本地开关权限判断）
 local adminAccess = false
 local menuPerms = {}
@@ -857,17 +877,7 @@ RegisterNUICallback('selfAction', function(data, cb)
         menuRight = not menuRight
         notify('右侧显示菜单: ' .. (menuRight and '开启' or '关闭'))
     elseif act == 'stopSpectate' then
-        if spectatingId then
-            NetworkSetInSpectatorMode(false, PlayerPedId())
-            if savedSpectateCoords then
-                SetEntityCoordsNoOffset(ped, savedSpectateCoords.x, savedSpectateCoords.y, savedSpectateCoords.z, false, false, false)
-            end
-            SetEntityVisible(ped, not invisible, false)
-            FreezeEntityPosition(ped, false)
-            spectatingId = nil
-            savedSpectateCoords = nil
-            notify('已退出观战模式')
-        end
+        stopSpectating(false)
     end
     if TOGGLE_ACTIONS[act] then
         saveMenuToggles()
@@ -1546,14 +1556,70 @@ RegisterNetEvent('zd:client:spectate', function(tid, x, y, z)
         savedSpectateCoords = GetEntityCoords(ped)
     end
     spectatingId = tid
-    SetEntityVisible(ped, false, false)
-    FreezeEntityPosition(ped, true)
-    SetEntityCoordsNoOffset(ped, x, y, z + 5.0, false, false, false)
-    Wait(200)
-    local targetPlayer = GetPlayerFromServerId(tid)
-    if targetPlayer ~= -1 then
-        NetworkSetInSpectatorMode(true, GetPlayerPed(targetPlayer))
+    SendNUIMessage({ type = 'spectateState', spectating = true })
+
+    if IsPedInAnyVehicle(ped, false) then
+        ClearPedTasksImmediately(ped)
     end
+    SetEntityCollision(ped, false, false)
+    SetEntityVisible(ped, false, false)
+    SetEntityInvincible(ped, true)
+    FreezeEntityPosition(ped, true)
+    RequestCollisionAtCoord(x, y, z)
+    SetEntityCoordsNoOffset(ped, x, y, z - 15.0, false, false, false)
+
+    local targetPed = 0
+    for _ = 1, 40 do
+        local targetPlayer = GetPlayerFromServerId(tid)
+        if targetPlayer ~= -1 then
+            local tp = GetPlayerPed(targetPlayer)
+            if tp ~= 0 and DoesEntityExist(tp) then
+                targetPed = tp
+                break
+            end
+        end
+        Wait(100)
+    end
+
+    if spectatingId ~= tid then
+        return
+    end
+    if targetPed == 0 then
+        stopSpectating(true)
+        notify('观战失败：目标玩家实体未就绪或已离开')
+        return
+    end
+
+    NetworkSetInSpectatorMode(true, targetPed)
+    notify('已进入观战模式（按 Backspace 或在菜单中可随时退出）')
+
+    CreateThread(function()
+        while spectatingId == tid do
+            Wait(0)
+            local targetPlayer = GetPlayerFromServerId(tid)
+            local tp = targetPlayer ~= -1 and GetPlayerPed(targetPlayer) or 0
+            if tp == 0 or not DoesEntityExist(tp) then
+                stopSpectating(true)
+                notify('目标玩家已离开，已自动退出观战')
+                break
+            end
+            local tc = GetEntityCoords(tp)
+            local mc = GetEntityCoords(PlayerPedId())
+            if #(tc - mc) > 50.0 then
+                RequestCollisionAtCoord(tc.x, tc.y, tc.z)
+                SetEntityCoordsNoOffset(PlayerPedId(), tc.x, tc.y, tc.z - 15.0, false, false, false)
+            end
+            if not menuOpen and not IsPauseMenuActive() and not IsNuiFocused() then
+                BeginTextCommandDisplayHelp('STRING')
+                AddTextComponentSubstringPlayerName('正在观战玩家 · 按 ~INPUT_FRONTEND_CANCEL~ 退出观战')
+                EndTextCommandDisplayHelp(0, false, true, -1)
+                if IsControlJustPressed(0, 177) then
+                    stopSpectating(false)
+                    break
+                end
+            end
+        end
+    end)
 end)
 
 -- NoClip 已迁移到 client/cl_noclip.lua（txAdmin freecam 1:1 移植）；这里只保留 SuperJump
