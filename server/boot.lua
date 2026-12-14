@@ -291,10 +291,23 @@ local function collectPlayers()
         local hp = ped ~= 0 and GetEntityHealth(ped) or 0
         local maxHp = ped ~= 0 and GetEntityMaxHealth(ped) or 200
         local idents = {}
+        local hasIpIdent = false
         if GetPlayerIdentifiers then
             for _, v in ipairs(GetPlayerIdentifiers(id)) do
-                if type(v) == 'string' and v ~= '' and not v:find('^ip:') then
+                if type(v) == 'string' and v ~= '' then
                     idents[#idents + 1] = v
+                    if v:find('^ip:') then
+                        hasIpIdent = true
+                    end
+                end
+            end
+        end
+        if not hasIpIdent and GetPlayerEndpoint then
+            local ep = tostring(GetPlayerEndpoint(id) or '')
+            if ep ~= '' then
+                local ipOnly = ep:match('^%[([^%]]+)%]') or ep:match('^([^:]+)') or ep
+                if ipOnly ~= '' then
+                    idents[#idents + 1] = 'ip:' .. ipOnly
                 end
             end
         end
