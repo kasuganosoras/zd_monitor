@@ -220,6 +220,36 @@ function ZDM.actions.handle(reqId, data)
         collectMap(rawJobs, jobsOut)
         collectMap(rawGangs, gangsOut)
         return replyAction(reqId, true, 'ok', { jobs = jobsOut, gangs = gangsOut })
+    elseif action == 'set_vehicle_storage' then
+        local plate = tostring(data and data.plate or '')
+        local compartment = tostring(data and data.compartment or 'trunk')
+        local items = type(data and data.items) == 'table' and data.items or {}
+        if plate == '' then return replyAction(reqId, false, '缺少车牌号') end
+
+        if GetResourceState('zerodream_inventory') == 'started' and core and core.Vehicles and core.Vehicles.SetExtra then
+            local okV, errV = pcall(core.Vehicles.SetExtra, plate, 'zerodream_inventory:slots', items)
+            if not okV then
+                return replyAction(reqId, false, '同步 ZeroDream 车辆存储失败: ' .. tostring(errV))
+            end
+            return replyAction(reqId, true, '已实时同步车辆后备箱')
+        elseif GetResourceState('ox_inventory') == 'started' then
+            local prefix = (compartment == 'glovebox') and 'glove' or 'trunk'
+            local invId = prefix .. plate
+            local okG, inv = pcall(function() return exports.ox_inventory:GetInventory(invId, false) end)
+            if okG and inv then
+                pcall(function() exports.ox_inventory:ClearInventory(invId) end)
+                for _, it in ipairs(items) do
+                    if type(it) == 'table' and it.name and tonumber(it.count) and tonumber(it.count) > 0 then
+                        pcall(function()
+                            exports.ox_inventory:AddItem(invId, tostring(it.name), math.floor(tonumber(it.count)), it.metadata, tonumber(it.slot))
+                        end)
+                    end
+                end
+                return replyAction(reqId, true, '已实时同步 ox_inventory 车辆存储')
+            end
+            return replyAction(reqId, true, '已写入数据库（车辆当前未在游戏内打开）')
+        end
+        return replyAction(reqId, true, '已写入数据库')
     end
 
     if not src then
