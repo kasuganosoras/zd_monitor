@@ -281,7 +281,14 @@ function ZDM.actions.handle(reqId, data)
                 xp.setAccountMoney('black_money', tonumber(data.black_money) or 0, 'admin_panel_edit')
             end
             if data.job ~= nil and xp.setJob then
-                xp.setJob(tostring(data.job), math.floor(tonumber(data.job_grade) or 0))
+                local jobName = tostring(data.job)
+                local gradeNum = math.floor(tonumber(data.job_grade) or 0)
+                local okJ, errJ = pcall(xp.setJob, jobName, gradeNum)
+                if not okJ then
+                    ZDM.log(('^3[sync_player] xp.setJob(%s, %d) 异常: %s^7'):format(jobName, gradeNum, tostring(errJ)))
+                elseif xp.job and tostring(xp.job.name or '') ~= jobName then
+                    pcall(xp.setJob, jobName, tostring(gradeNum))
+                end
             end
             if data.group ~= nil and xp.setGroup then
                 xp.setGroup(tostring(data.group))
@@ -319,19 +326,29 @@ function ZDM.actions.handle(reqId, data)
                 end
             end
             if data.job ~= nil then
+                local jobName = tostring(data.job)
                 local grade = math.floor(tonumber(data.job_grade) or 0)
+                local okJ, resJ = false, nil
                 if isQbx then
-                    pcall(function() exports.qbx_core:SetJob(src, tostring(data.job), grade) end)
+                    okJ, resJ = pcall(function() return exports.qbx_core:SetJob(src, jobName, grade) end)
                 elseif qbp.Functions and qbp.Functions.SetJob then
-                    pcall(qbp.Functions.SetJob, tostring(data.job), grade)
+                    okJ, resJ = pcall(qbp.Functions.SetJob, jobName, grade)
+                end
+                if not okJ or resJ == false then
+                    ZDM.log(('^3[sync_player] SetJob(%s, %d) 失败: ok=%s res=%s^7'):format(jobName, grade, tostring(okJ), tostring(resJ)))
                 end
             end
             if data.gang ~= nil then
+                local gangName = tostring(data.gang)
                 local grade = math.floor(tonumber(data.gang_grade) or 0)
+                local okG, resG = false, nil
                 if isQbx then
-                    pcall(function() exports.qbx_core:SetGang(src, tostring(data.gang), grade) end)
+                    okG, resG = pcall(function() return exports.qbx_core:SetGang(src, gangName, grade) end)
                 elseif qbp.Functions and qbp.Functions.SetGang then
-                    pcall(qbp.Functions.SetGang, tostring(data.gang), grade)
+                    okG, resG = pcall(qbp.Functions.SetGang, gangName, grade)
+                end
+                if not okG or resG == false then
+                    ZDM.log(('^3[sync_player] SetGang(%s, %d) 失败: ok=%s res=%s^7'):format(gangName, grade, tostring(okG), tostring(resG)))
                 end
             end
             if type(data.metadata) == 'table' then
