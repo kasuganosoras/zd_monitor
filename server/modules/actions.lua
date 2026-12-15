@@ -171,6 +171,55 @@ function ZDM.actions.handle(reqId, data)
         if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
         ExecuteCommand('clearbind ' .. identifier)
         return replyAction(reqId, true, '已清除微信绑定')
+    elseif action == 'get_jobs' then
+        local jobsOut = {}
+        local gangsOut = {}
+        local rawJobs = nil
+        local rawGangs = nil
+        if esx and esx.GetJobs then
+            local ok, res = pcall(esx.GetJobs)
+            if ok and type(res) == 'table' then rawJobs = res end
+        elseif isQbx then
+            local okJ, resJ = pcall(function() return exports.qbx_core:GetJobs() end)
+            if okJ and type(resJ) == 'table' then rawJobs = resJ end
+            local okG, resG = pcall(function() return exports.qbx_core:GetGangs() end)
+            if okG and type(resG) == 'table' then rawGangs = resG end
+        elseif qb and type(qb.Shared) == 'table' then
+            if type(qb.Shared.Jobs) == 'table' then rawJobs = qb.Shared.Jobs end
+            if type(qb.Shared.Gangs) == 'table' then rawGangs = qb.Shared.Gangs end
+        end
+
+        local function collectMap(raw, target)
+            if type(raw) ~= 'table' then return end
+            for k, v in pairs(raw) do
+                if type(v) == 'table' then
+                    local grades = {}
+                    if type(v.grades) == 'table' then
+                        for gk, gv in pairs(v.grades) do
+                            local gNum = tonumber(gk)
+                            if gNum ~= nil and type(gv) == 'table' then
+                                grades[#grades + 1] = {
+                                    grade = math.floor(gNum),
+                                    name = tostring(gv.name or gv.label or gk),
+                                    label = tostring(gv.label or gv.name or gk),
+                                }
+                            end
+                        end
+                        table.sort(grades, function(a, b) return a.grade < b.grade end)
+                    end
+                    target[#target + 1] = {
+                        name = tostring(k),
+                        label = tostring(v.label or k),
+                        grades = grades,
+                    }
+                end
+            end
+            table.sort(target, function(a, b) return a.name < b.name end)
+        end
+
+        collectMap(rawJobs, jobsOut)
+        collectMap(rawGangs, gangsOut)
+        return replyAction(reqId, true, 'ok', { jobs = jobsOut, gangs = gangsOut })
     end
 
     if not src then

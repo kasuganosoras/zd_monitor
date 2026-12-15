@@ -29,6 +29,35 @@ local function resolveIdentity(src)
     return ZDM.lib.resolveIdentity(src)
 end
 
+local function captureInvokingResource()
+    local res = GetInvokingResource()
+    if type(res) == 'string' and res ~= '' then
+        return res
+    end
+    return nil
+end
+
+local function buildTxData(eventName, invokingRes, reason, extra)
+    local payload = {}
+    if type(extra) == 'table' then
+        for k, v in pairs(extra) do
+            if v ~= nil and v ~= '' then
+                payload[k] = v
+            end
+        end
+    end
+    if type(eventName) == 'string' and eventName ~= '' then
+        payload.event = eventName
+    end
+    if type(invokingRes) == 'string' and invokingRes ~= '' then
+        payload.resource = invokingRes
+    end
+    if reason ~= nil and tostring(reason) ~= '' then
+        payload.reason = tostring(reason)
+    end
+    return json.encode(payload)
+end
+
 local function initESXPlayerSnapshot(src, xPlayer)
     if not src then return end
     local esx = fw.getESX()
@@ -78,6 +107,7 @@ AddEventHandler('playerDropped', function()
 end)
 
 AddEventHandler('esx:setAccountMoney', function(playerId, accountName, money, reason)
+    local invRes = captureInvokingResource()
     local src = tonumber(playerId)
     if not src or not accountName then return end
     local newVal = math.floor(tonumber(money) or 0)
@@ -104,12 +134,12 @@ AddEventHandler('esx:setAccountMoney', function(playerId, accountName, money, re
         type = tostring(accountName),
         amount = delta,
         after = newVal,
-        data = tostring(reason or 'esx:setAccountMoney'),
+        data = buildTxData('esx:setAccountMoney', invRes, reason),
         time = os.time()
     }
 end)
 
-local function recordESXAccountDelta(playerId, accountName, deltaAmount, reason, isAdd)
+local function recordESXAccountDelta(playerId, accountName, deltaAmount, reason, isAdd, eventName, invRes)
     local src = tonumber(playerId)
     if not src or not accountName then return end
     local delta = math.floor(tonumber(deltaAmount) or 0)
@@ -139,17 +169,17 @@ local function recordESXAccountDelta(playerId, accountName, deltaAmount, reason,
         type = tostring(accountName),
         amount = delta,
         after = afterVal,
-        data = tostring(reason or (isAdd and 'esx:addAccountMoney' or 'esx:removeAccountMoney')),
+        data = buildTxData(eventName, invRes, reason),
         time = os.time()
     }
 end
 
 AddEventHandler('esx:addAccountMoney', function(playerId, accountName, money, reason)
-    recordESXAccountDelta(playerId, accountName, money, reason, true)
+    recordESXAccountDelta(playerId, accountName, money, reason, true, 'esx:addAccountMoney', captureInvokingResource())
 end)
 
 AddEventHandler('esx:removeAccountMoney', function(playerId, accountName, money, reason)
-    recordESXAccountDelta(playerId, accountName, money, reason, false)
+    recordESXAccountDelta(playerId, accountName, money, reason, false, 'esx:removeAccountMoney', captureInvokingResource())
 end)
 
 local function flushTxLogs()
@@ -199,7 +229,7 @@ local function ensureOxPlayerSnapshot(src)
     end
 end
 
-local function syncOxPlayerItem(src, itemName, sourceTag)
+local function syncOxPlayerItem(src, itemName, dataStr)
     if not src or src <= 0 or not itemName or itemName == '' or not hasOxInventory() then return end
     ensureOxPlayerSnapshot(src)
     local cache = oxItemCache[src]
@@ -226,24 +256,25 @@ local function syncOxPlayerItem(src, itemName, sourceTag)
         item = tostring(itemName),
         amount = delta,
         after = newCount,
-        data = sourceTag,
+        data = dataStr,
         time = os.time()
     }
 end
 
-local function scheduleOxSync(src, itemName, sourceTag)
+local function scheduleOxSync(src, itemName, eventName, invRes, reason, extra)
     if not src or src <= 0 or not itemName or itemName == '' then return end
-    -- 在变更落地前确保已有基线快照，避免延迟查询后无法算出差值
+    -- 在变更落地前确保已有基线快照，并同步捕获 GetInvokingResource()
     ensureOxPlayerSnapshot(src)
+    local dataStr = buildTxData(eventName, invRes, reason, extra)
     SetTimeout(0, function()
-        syncOxPlayerItem(src, itemName, sourceTag)
+        syncOxPlayerItem(src, itemName, dataStr)
     end)
 end
 
-local function recordESXItemChange(src, itemName, newCount, sourceTag)
+local function recordESXItemChange(src, itemName, newCount, eventName, invRes)
     if not src or not itemName or itemName == '' then return end
     if hasOxInventory() then
-        scheduleOxSync(src, itemName, sourceTag)
+        scheduleOxSync(src, itemName, eventName, invRes)
         return
     end
     local countNum = math.floor(tonumber(newCount) or 0)
@@ -266,17 +297,17 @@ local function recordESXItemChange(src, itemName, newCount, sourceTag)
         item = tostring(itemName),
         amount = delta,
         after = countNum,
-        data = sourceTag,
+        data = buildTxData(eventName, invRes),
         time = os.time()
     }
 end
 
 AddEventHandler('esx:onAddInventoryItem', function(sourceId, itemName, count)
-    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:addItem')
+    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:onAddInventoryItem', captureInvokingResource())
 end)
 
 AddEventHandler('esx:onRemoveInventoryItem', function(sourceId, itemName, count)
-    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:removeItem')
+    recordESXItemChange(tonumber(sourceId), itemName, count, 'esx:onRemoveInventoryItem', captureInvokingResource())
 end)
 
 -- ox_inventory 的 hook 无法反注册，所以启动后只尝试注册一次；
@@ -299,16 +330,19 @@ CreateThread(function()
             end
             pcall(function()
                 exports.ox_inventory:registerHook('createItem', function(payload)
+                    local invRes = captureInvokingResource()
                     if type(payload) ~= 'table' then return end
                     local invId = tonumber(payload.inventoryId)
                     if not invId or invId <= 0 then return end
                     local itemName = type(payload.item) == 'table' and payload.item.name or tostring(payload.item or '')
                     if itemName == '' then return end
-                    scheduleOxSync(invId, itemName, 'ox_inventory:createItem')
+                    local reason = type(payload.metadata) == 'table' and payload.metadata.reason or nil
+                    scheduleOxSync(invId, itemName, 'ox_inventory:createItem', invRes, reason)
                 end)
             end)
             pcall(function()
                 exports.ox_inventory:registerHook('swapItems', function(payload)
+                    local invRes = captureInvokingResource()
                     if type(payload) ~= 'table' then return end
                     local fromInv = payload.fromInventory
                     local toInv = payload.toInventory
@@ -316,13 +350,18 @@ CreateThread(function()
                     local action = tostring(payload.action or 'swap')
                     local fromName = type(payload.fromSlot) == 'table' and payload.fromSlot.name or nil
                     local toName = type(payload.toSlot) == 'table' and payload.toSlot.name or nil
+                    local extra = {
+                        action = action,
+                        from = fromInv ~= nil and tostring(fromInv) or nil,
+                        to = toInv ~= nil and tostring(toInv) or nil,
+                    }
                     if type(fromInv) == 'number' and fromInv > 0 and fromName then
-                        scheduleOxSync(fromInv, tostring(fromName), 'ox_inventory:' .. action)
+                        scheduleOxSync(fromInv, tostring(fromName), 'ox_inventory:swapItems', invRes, nil, extra)
                     end
                     if type(toInv) == 'number' and toInv > 0 then
                         local itemName = toName or fromName
                         if itemName then
-                            scheduleOxSync(toInv, tostring(itemName), 'ox_inventory:' .. action)
+                            scheduleOxSync(toInv, tostring(itemName), 'ox_inventory:swapItems', invRes, nil, extra)
                         end
                     end
                 end)
@@ -334,6 +373,7 @@ CreateThread(function()
 end)
 
 AddEventHandler('QBCore:Server:OnMoneyChange', function(sourceId, moneyType, amount, actionType, reason)
+    local invRes = captureInvokingResource()
     local src = tonumber(sourceId)
     local amt = math.floor(tonumber(amount) or 0)
     if not src or amt == 0 then return end
@@ -362,7 +402,7 @@ AddEventHandler('QBCore:Server:OnMoneyChange', function(sourceId, moneyType, amo
         type = tostring(moneyType or 'cash'),
         amount = delta,
         after = afterBal,
-        data = tostring(reason or ('qb:' .. act)),
+        data = buildTxData('QBCore:Server:OnMoneyChange', invRes, reason, { action = act }),
         time = os.time()
     }
 end)
