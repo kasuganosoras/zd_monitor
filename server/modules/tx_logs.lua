@@ -17,8 +17,13 @@ local fw = ZDM.fw
 -- 每个在线玩家的「上一次快照」，用来算 delta。restart 后会重新快照，不会丢数据。
 local esxAccountCache = {}
 local esxItemCache = {}
+local oxItemCache = {}
 local pendingMoneyLogs = {}
 local pendingItemLogs = {}
+
+local function hasOxInventory()
+    return GetResourceState('ox_inventory') == 'started'
+end
 
 local function resolveIdentity(src)
     return ZDM.lib.resolveIdentity(src)
@@ -68,6 +73,7 @@ AddEventHandler('playerDropped', function()
     if src then
         esxAccountCache[src] = nil
         esxItemCache[src] = nil
+        oxItemCache[src] = nil
     end
 end)
 
@@ -171,9 +177,79 @@ end
 -- 供 actions.lua 在改钱/改物品后立即冲刷一次
 ZDM.lib.flushTxLogs = flushTxLogs
 
+local function initOxPlayerSnapshot(src)
+    if not src or src <= 0 or not hasOxInventory() then return end
+    local ok, items = pcall(function()
+        return exports.ox_inventory:GetInventoryItems(src)
+    end)
+    if not ok or type(items) ~= 'table' then return end
+    local snap = {}
+    for _, it in pairs(items) do
+        if type(it) == 'table' and it.name then
+            local name = tostring(it.name)
+            snap[name] = (snap[name] or 0) + math.floor(tonumber(it.count) or 0)
+        end
+    end
+    oxItemCache[src] = snap
+end
+
+local function ensureOxPlayerSnapshot(src)
+    if not oxItemCache[src] then
+        initOxPlayerSnapshot(src)
+    end
+end
+
+local function syncOxPlayerItem(src, itemName, sourceTag)
+    if not src or src <= 0 or not itemName or itemName == '' or not hasOxInventory() then return end
+    ensureOxPlayerSnapshot(src)
+    local cache = oxItemCache[src]
+    if not cache then
+        cache = {}
+        oxItemCache[src] = cache
+    end
+    local oldVal = cache[itemName] or 0
+
+    local ok, rawCount = pcall(function()
+        return exports.ox_inventory:GetItemCount(src, itemName)
+    end)
+    if not ok then return end
+    local newCount = math.floor(tonumber(rawCount) or 0)
+    local delta = newCount - oldVal
+    cache[itemName] = newCount
+    if delta == 0 then return end
+
+    local ident, name = resolveIdentity(src)
+    if ident == '' then return end
+    pendingItemLogs[#pendingItemLogs + 1] = {
+        identifier = ident,
+        player_name = name,
+        item = tostring(itemName),
+        amount = delta,
+        after = newCount,
+        data = sourceTag,
+        time = os.time()
+    }
+end
+
+local function scheduleOxSync(src, itemName, sourceTag)
+    if not src or src <= 0 or not itemName or itemName == '' then return end
+    -- 在变更落地前确保已有基线快照，避免延迟查询后无法算出差值
+    ensureOxPlayerSnapshot(src)
+    SetTimeout(0, function()
+        syncOxPlayerItem(src, itemName, sourceTag)
+    end)
+end
+
 local function recordESXItemChange(src, itemName, newCount, sourceTag)
     if not src or not itemName or itemName == '' then return end
+    if hasOxInventory() then
+        scheduleOxSync(src, itemName, sourceTag)
+        return
+    end
     local countNum = math.floor(tonumber(newCount) or 0)
+    if not esxItemCache[src] then
+        initESXPlayerSnapshot(src)
+    end
     if not esxItemCache[src] then
         esxItemCache[src] = {}
     end
@@ -206,27 +282,49 @@ end)
 -- ox_inventory 的 hook 无法反注册，所以启动后只尝试注册一次；
 -- 库存资源可能比 zd_monitor 起得晚，这里最多等 5 分钟。
 CreateThread(function()
+    -- 为重启 zd_monitor 前已在线的玩家补建快照
+    for _, pidStr in ipairs(GetPlayers()) do
+        local pid = tonumber(pidStr)
+        if pid then
+            initESXPlayerSnapshot(pid)
+            initOxPlayerSnapshot(pid)
+        end
+    end
+
     for _ = 1, 60 do
-        if GetResourceState('ox_inventory') == 'started' then
+        if hasOxInventory() then
+            for _, pidStr in ipairs(GetPlayers()) do
+                local pid = tonumber(pidStr)
+                if pid then initOxPlayerSnapshot(pid) end
+            end
             pcall(function()
                 exports.ox_inventory:registerHook('createItem', function(payload)
                     if type(payload) ~= 'table' then return end
                     local invId = tonumber(payload.inventoryId)
                     if not invId or invId <= 0 then return end
                     local itemName = type(payload.item) == 'table' and payload.item.name or tostring(payload.item or '')
-                    local count = math.floor(tonumber(payload.count) or 0)
-                    if itemName == '' or count == 0 then return end
-                    local ident, name = resolveIdentity(invId)
-                    if ident == '' then return end
-                    pendingItemLogs[#pendingItemLogs + 1] = {
-                        identifier = ident,
-                        player_name = name,
-                        item = itemName,
-                        amount = count,
-                        after = 0,
-                        data = 'ox_inventory:createItem',
-                        time = os.time()
-                    }
+                    if itemName == '' then return end
+                    scheduleOxSync(invId, itemName, 'ox_inventory:createItem')
+                end)
+            end)
+            pcall(function()
+                exports.ox_inventory:registerHook('swapItems', function(payload)
+                    if type(payload) ~= 'table' then return end
+                    local fromInv = payload.fromInventory
+                    local toInv = payload.toInventory
+                    if fromInv == toInv then return end
+                    local action = tostring(payload.action or 'swap')
+                    local fromName = type(payload.fromSlot) == 'table' and payload.fromSlot.name or nil
+                    local toName = type(payload.toSlot) == 'table' and payload.toSlot.name or nil
+                    if type(fromInv) == 'number' and fromInv > 0 and fromName then
+                        scheduleOxSync(fromInv, tostring(fromName), 'ox_inventory:' .. action)
+                    end
+                    if type(toInv) == 'number' and toInv > 0 then
+                        local itemName = toName or fromName
+                        if itemName then
+                            scheduleOxSync(toInv, tostring(itemName), 'ox_inventory:' .. action)
+                        end
+                    end
                 end)
             end)
             return
