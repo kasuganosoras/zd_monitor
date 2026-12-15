@@ -125,10 +125,9 @@ end)
 -- 5. 爆炸事件
 AddEventHandler('explosionEvent', function(src, ev)
     if type(ev) ~= 'table' then return end
-    if ev.damageScale == nil or ev.damageScale == 0 or
-       ev.cameraShake == nil or ev.cameraShake == 0 or
-       ev.isInvisible == nil or ev.isInvisible == true or
-       ev.isAudible == nil or ev.isAudible == false then
+    if (tonumber(ev.damageScale) or 0) <= 0 or
+       ev.isInvisible == true or
+       ev.isAudible == false then
         return
     end
     local idx = tonumber(ev.explosionType)
@@ -184,12 +183,24 @@ exports('Log', function(message, logType, extraData, srcOverride)
 end)
 
 CreateThread(function()
+    Wait(500)
+    if ZDM.log then
+        ZDM.log('server_logs 活动日志模块已加载')
+    end
+    pushServerLog('LoggerStarted', 0, '服务器活动日志模块已启动', {
+        gameName = GetConvar('gamename', 'gta5'),
+        gameBuild = GetConvar('sv_enforceGameBuild', 'invalid'),
+    })
     while true do
         Wait(1500)
         if #pendingServerLogs > 0 then
             local batch = pendingServerLogs
             pendingServerLogs = {}
-            ZDM.post('/server-logs', { logs = batch })
+            ZDM.post('/server-logs', { logs = batch }, function(code, body)
+                if code ~= 200 then
+                    print(('^1[zd_monitor] 上报活动日志失败 (HTTP %s): %s^7'):format(tostring(code), tostring(body)))
+                end
+            end)
         end
     end
 end)
