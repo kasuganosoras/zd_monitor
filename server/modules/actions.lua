@@ -590,17 +590,38 @@ function ZDM.actions.handle(reqId, data)
         local item = tostring(data.item or '')
         local amt = tonumber(data.amount) or 1
         if item == '' or amt <= 0 then return replyAction(reqId, false, '物品或数量无效') end
-        if core and core.Player then
-            core.Player.AddItem(src, item, amt, data.reason or 'admin_panel')
+        local count = math.floor(amt)
+        if core and core.Player and core.Player.AddItem then
+            local okCall, okRes = pcall(core.Player.AddItem, src, item, count, data.reason or 'admin_panel')
+            if not okCall or okRes == false then
+                return replyAction(reqId, false, '发放物品失败: ' .. tostring(okRes))
+            end
         elseif GetResourceState('ox_inventory') == 'started' then
-            exports.ox_inventory:AddItem(src, item, math.floor(amt))
+            local okCall, okRes = pcall(function() return exports.ox_inventory:AddItem(src, item, count) end)
+            if not okCall or okRes == false then
+                return replyAction(reqId, false, 'ox_inventory 发放物品失败')
+            end
         elseif xp then
             if item:upper():sub(1, 7) == 'WEAPON_' and xp.addWeapon then
-                local ammo = math.floor(amt)
+                local ammo = count
                 if ammo <= 1 then ammo = 120 end
                 xp.addWeapon(item:upper(), ammo)
             elseif xp.addInventoryItem then
-                xp.addInventoryItem(item, math.floor(amt))
+                xp.addInventoryItem(item, count)
+            else
+                return replyAction(reqId, false, '游戏框架未就绪')
+            end
+        elseif qbp then
+            if isQbx then
+                local okCall, okRes = pcall(function() return exports.qbx_core:AddItem(src, item, count) end)
+                if not okCall or okRes == false then
+                    return replyAction(reqId, false, 'qbx_core 发放物品失败')
+                end
+            elseif qbp.Functions and qbp.Functions.AddItem then
+                local okCall, okRes = pcall(qbp.Functions.AddItem, item, count)
+                if not okCall or okRes == false then
+                    return replyAction(reqId, false, 'QBCore 发放物品失败')
+                end
             else
                 return replyAction(reqId, false, '游戏框架未就绪')
             end
@@ -613,15 +634,36 @@ function ZDM.actions.handle(reqId, data)
         local item = tostring(data.item or '')
         local amt = tonumber(data.amount) or 1
         if item == '' or amt <= 0 then return replyAction(reqId, false, '物品或数量无效') end
-        if core and core.Player then
-            core.Player.RemoveItem(src, item, amt, data.reason or 'admin_panel')
+        local count = math.floor(amt)
+        if core and core.Player and core.Player.RemoveItem then
+            local okCall, okRes = pcall(core.Player.RemoveItem, src, item, count, data.reason or 'admin_panel')
+            if not okCall or okRes == false then
+                return replyAction(reqId, false, '扣除物品失败: ' .. tostring(okRes))
+            end
         elseif GetResourceState('ox_inventory') == 'started' then
-            exports.ox_inventory:RemoveItem(src, item, math.floor(amt))
+            local okCall, okRes = pcall(function() return exports.ox_inventory:RemoveItem(src, item, count) end)
+            if not okCall or okRes == false then
+                return replyAction(reqId, false, 'ox_inventory 扣除物品失败')
+            end
         elseif xp then
             if item:upper():sub(1, 7) == 'WEAPON_' and xp.removeWeapon then
                 xp.removeWeapon(item:upper())
             elseif xp.removeInventoryItem then
-                xp.removeInventoryItem(item, math.floor(amt))
+                xp.removeInventoryItem(item, count)
+            else
+                return replyAction(reqId, false, '游戏框架未就绪')
+            end
+        elseif qbp then
+            if isQbx then
+                local okCall, okRes = pcall(function() return exports.qbx_core:RemoveItem(src, item, count) end)
+                if not okCall or okRes == false then
+                    return replyAction(reqId, false, 'qbx_core 扣除物品失败')
+                end
+            elseif qbp.Functions and qbp.Functions.RemoveItem then
+                local okCall, okRes = pcall(qbp.Functions.RemoveItem, item, count)
+                if not okCall or okRes == false then
+                    return replyAction(reqId, false, 'QBCore 扣除物品失败')
+                end
             else
                 return replyAction(reqId, false, '游戏框架未就绪')
             end
