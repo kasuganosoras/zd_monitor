@@ -1,15 +1,11 @@
 local ticketEnabled = GetConvar('zdAdmin-ticketEnabled', 'true') ~= 'false'
 local ticketCommand = GetConvar('zdAdmin-ticketCommand', 'ticket')
-local ticketKeybind = GetConvar('zdAdmin-ticketKeybind', 'F7')
+local ticketKeybind = (GetConvar('zdAdmin-ticketKeybind', 'F7') or ''):gsub('^%s+', ''):gsub('%s+$', '')
 
 if not ticketCommand or ticketCommand == '' then
     ticketCommand = 'ticket'
 end
 ticketCommand = ticketCommand:gsub('^/', '')
-
-if not ticketKeybind or ticketKeybind == '' then
-    ticketKeybind = 'F7'
-end
 
 local ticketOpen = false
 
@@ -156,12 +152,14 @@ RegisterNetEvent('zd:client:openTicketUI', function()
     openTicketUI()
 end)
 
-RegisterKeyMapping(ticketCommand, '打开 ZDAdmin 支持工单', 'keyboard', ticketKeybind)
+if ticketKeybind ~= '' then
+    RegisterKeyMapping(ticketCommand, '打开 ZDAdmin 支持工单', 'keyboard', ticketKeybind)
+end
 
 CreateThread(function()
     Wait(1000)
     TriggerEvent('chat:addSuggestion', '/' .. ticketCommand, '打开玩家支持工单')
-    print(('[ZDAdmin] 工单系统已加载: enabled=%s cmd=/%s key=%s'):format(tostring(ticketEnabled), ticketCommand, ticketKeybind))
+    print(('[ZDAdmin] 工单系统已加载: enabled=%s cmd=/%s key=%s'):format(tostring(ticketEnabled), ticketCommand, ticketKeybind ~= '' and ticketKeybind or 'disabled'))
 end)
 
 RegisterNUICallback('ticketClose', function(_, cb)
