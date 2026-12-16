@@ -536,6 +536,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             ZDM.post('/player-action', {
                 action = action,
                 license = license,
+                target_net_id = tid,
                 player_name = targetName,
                 admin = adminName,
                 reason = reason,
