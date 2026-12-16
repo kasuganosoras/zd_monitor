@@ -2356,51 +2356,127 @@ document.addEventListener('keydown', (e) => {
     renderShotThumbnails(container, targetArr, onRemove);
   }
 
+  async function captureCfxGameViewDataURL() {
+    const w = Math.max(1, window.innerWidth || 1280);
+    const h = Math.max(1, window.innerHeight || 720);
+    const glCanvas = document.createElement('canvas');
+    glCanvas.width = w;
+    glCanvas.height = h;
+    const gl = glCanvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
+    if (!gl) return null;
+
+    const vsSrc = `
+      attribute vec2 aPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }
+    `;
+    const fsSrc = `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform sampler2D tDiffuse;
+      void main() {
+        gl_FragColor = texture2D(tDiffuse, vUv);
+      }
+    `;
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    // FiveM x-cfx-game-view 魔法参数序列（与 screenshot-basic CfxTexture 一致）
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.uniform1i(gl.getUniformLocation(prog, 'tDiffuse'), 0);
+
+    gl.viewport(0, 0, w, h);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+    // 校验是否确实抓到了非全黑游戏画面
+    let hasColor = false;
+    for (let i = 0; i < pixels.length; i += 64) {
+      if (pixels[i] > 2 || pixels[i + 1] > 2 || pixels[i + 2] > 2) {
+        hasColor = true;
+        break;
+      }
+    }
+    if (!hasColor) return null;
+
+    const outCanvas = document.createElement('canvas');
+    const maxW = 1280;
+    const scale = w > maxW ? maxW / w : 1;
+    outCanvas.width = Math.max(1, Math.round(w * scale));
+    outCanvas.height = Math.max(1, Math.round(h * scale));
+
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = w;
+    tmpCanvas.height = h;
+    const tmpCtx = tmpCanvas.getContext('2d');
+    const imgData = new ImageData(new Uint8ClampedArray(pixels.buffer), w, h);
+    tmpCtx.putImageData(imgData, 0, 0);
+
+    const outCtx = outCanvas.getContext('2d');
+    // WebGL readPixels 从左下角开始，需垂直翻转写入 2D canvas
+    outCtx.save();
+    outCtx.translate(0, outCanvas.height);
+    outCtx.scale(1, -1);
+    outCtx.drawImage(tmpCanvas, 0, 0, outCanvas.width, outCanvas.height);
+    outCtx.restore();
+    return outCanvas.toDataURL('image/jpeg', 0.85);
+  }
+
   async function captureGameScreen() {
-    captureHint.textContent = '正在尝试自动截取当前游戏画面...';
+    captureHint.textContent = '正在通过 x-cfx-game-view 截取当前游戏画面...';
+    const wasHidden = overlay.classList.contains('hidden');
+    overlay.style.opacity = '0';
     try {
-      // 1. 尝试 FiveM 客户端内置或浏览器 getDisplayMedia 抓帧
-      if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
-        const wasHidden = overlay.classList.contains('hidden');
-        overlay.style.opacity = '0';
-        await new Promise((r) => setTimeout(r, 80));
-        try {
-          const stream = await navigator.mediaDevices.getDisplayMedia({
-            video: { displaySurface: 'window' },
-            audio: false
-          });
-          const track = stream.getVideoTracks()[0];
-          const video = document.createElement('video');
-          video.srcObject = stream;
-          await video.play();
-          const canvas = document.createElement('canvas');
-          const maxW = 1280;
-          const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
-          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          track.stop();
-          stream.getTracks().forEach((t) => t.stop());
-          if (!wasHidden) overlay.style.opacity = '';
-          if (newShots.length < 4 && dataUrl) {
-            newShots.unshift(dataUrl);
-            renderShotThumbnails(newShotsEl, newShots, (i) => {
-              newShots.splice(i, 1);
-              renderShotThumbnails(newShotsEl, newShots, arguments.callee);
-            });
-            captureHint.textContent = '已自动截取当前游戏画面（也可继续 Ctrl+V 粘贴更多截图）。';
-            return;
-          }
-        } finally {
-          if (!wasHidden) overlay.style.opacity = '';
-        }
+      await new Promise((r) => setTimeout(r, 60));
+      const dataUrl = await captureCfxGameViewDataURL();
+      if (!wasHidden) overlay.style.opacity = '';
+      if (dataUrl && newShots.length < 4) {
+        newShots.unshift(dataUrl);
+        const removeFn = (i) => {
+          newShots.splice(i, 1);
+          renderShotThumbnails(newShotsEl, newShots, removeFn);
+        };
+        renderShotThumbnails(newShotsEl, newShots, removeFn);
+        captureHint.textContent = '已自动截取当前游戏画面（也可继续 Ctrl+V 粘贴或上传更多截图）。';
+        return;
       }
     } catch {
-      // 忽略权限拒绝或 CEF 不支持 getDisplayMedia 的情况
+      // 忽略异常并进入兜底提示
+    } finally {
+      if (!wasHidden) overlay.style.opacity = '';
     }
-    captureHint.textContent = '提示：若未自动弹出画面抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击右侧「上传图片」。';
+    captureHint.textContent = '提示：当前环境未能自动抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击右侧「上传图片」。';
   }
 
   function renderList(items) {
