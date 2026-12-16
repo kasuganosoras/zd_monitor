@@ -32,11 +32,26 @@ local function findOnlineSource(identifier, hintId)
     if not identifier or identifier == '' then
         return nil
     end
+    local esx = getESX()
+    if esx and esx.GetPlayerFromIdentifier then
+        local okE, xPlayer = pcall(esx.GetPlayerFromIdentifier, identifier)
+        if okE and xPlayer and xPlayer.source and DoesPlayerExist(tonumber(xPlayer.source)) then
+            return tonumber(xPlayer.source)
+        end
+    end
+    local normTarget = identifier:gsub('^char%d+:', ''):gsub('^license:', '')
     for _, rawId in ipairs(GetPlayers()) do
         local src = tonumber(rawId)
         local lic = GetPlayerIdentifierByType and GetPlayerIdentifierByType(src, 'license') or nil
-        if lic == identifier then
+        if lic and (lic == identifier or lic:gsub('^license:', '') == normTarget) then
             return src
+        end
+        if GetPlayerIdentifiers then
+            for _, pid in ipairs(GetPlayerIdentifiers(src)) do
+                if pid == identifier or (normTarget ~= '' and pid:gsub('^[^:]+:', '') == normTarget) then
+                    return src
+                end
+            end
         end
         local qbp = getQBPlayer(src)
         if qbp and qbp.PlayerData and tostring(qbp.PlayerData.citizenid or '') == identifier then
@@ -124,6 +139,13 @@ function ZDM.actions.handle(reqId, data)
                 multiline = true,
                 args = { prefix, msg }
             })
+        end
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            if identifier == '' then
+                ZDM.txCompat.emit('announcement', { author = sender, message = msg })
+            elseif src then
+                ZDM.txCompat.emit('playerDirectMessage', { target = src, author = sender, message = msg })
+            end
         end
         return replyAction(reqId, true, 'ok')
     elseif action == 'get_resources_state' then
@@ -475,15 +497,24 @@ function ZDM.actions.handle(reqId, data)
             end
             return replyAction(reqId, true, '已实时同步在线背包')
         elseif GetResourceState('ox_inventory') == 'started' then
-            pcall(function()
+            if not src then
+                return replyAction(reqId, false, '玩家未在线，无法实时同步 ox_inventory 背包')
+            end
+            local okSync, syncErr = pcall(function()
                 exports.ox_inventory:ClearInventory(src)
                 for k, amt in pairs(items) do
                     local n = math.floor(tonumber(amt) or 0)
                     if n > 0 then
-                        exports.ox_inventory:AddItem(src, tostring(k), n)
+                        local added, addReason = exports.ox_inventory:AddItem(src, tostring(k), n)
+                        if added == false then
+                            error('AddItem(' .. tostring(k) .. ') failed: ' .. tostring(addReason))
+                        end
                     end
                 end
             end)
+            if not okSync then
+                return replyAction(reqId, false, 'ox_inventory 同步背包失败: ' .. tostring(syncErr))
+            end
             return replyAction(reqId, true, '已实时同步 ox_inventory 背包')
         elseif xp then
             if xp.setInventoryItem then
@@ -631,6 +662,7 @@ function ZDM.actions.handle(reqId, data)
         SetTimeout(50, flushTxLogs)
         return replyAction(reqId, true, ('已给予物品 %s x%s'):format(item, amt))
     elseif action == 'take_item' then
+        if not src then return replyAction(reqId, false, '玩家不在线') end
         local item = tostring(data.item or '')
         local amt = tonumber(data.amount) or 1
         if item == '' or amt <= 0 then return replyAction(reqId, false, '物品或数量无效') end
@@ -641,9 +673,9 @@ function ZDM.actions.handle(reqId, data)
                 return replyAction(reqId, false, '扣除物品失败: ' .. tostring(okRes))
             end
         elseif GetResourceState('ox_inventory') == 'started' then
-            local okCall, okRes = pcall(function() return exports.ox_inventory:RemoveItem(src, item, count) end)
-            if not okCall or okRes == false then
-                return replyAction(reqId, false, 'ox_inventory 扣除物品失败')
+            local okCall, okRes, errReason = pcall(function() return exports.ox_inventory:RemoveItem(src, item, count) end)
+            if not okCall or okRes ~= true then
+                return replyAction(reqId, false, 'ox_inventory 扣除物品失败: ' .. tostring(errReason or okRes))
             end
         elseif xp then
             if item:upper():sub(1, 7) == 'WEAPON_' and xp.removeWeapon then
@@ -713,10 +745,18 @@ function ZDM.actions.handle(reqId, data)
     elseif action == 'revive' then
         reviveOrHealTarget(src)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        if ZDM.txCompat and ZDM.txCompat.emit and src then
+            ZDM.txCompat.emit('playerHealed', { id = src })
+            ZDM.txCompat.emit('healedPlayer', { id = src })
+        end
         return replyAction(reqId, true, '已执行复活指令')
     elseif action == 'heal' then
         reviveOrHealTarget(src)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
+        if ZDM.txCompat and ZDM.txCompat.emit and src then
+            ZDM.txCompat.emit('playerHealed', { id = src })
+            ZDM.txCompat.emit('healedPlayer', { id = src })
+        end
         return replyAction(reqId, true, '已执行治疗/复活指令')
     elseif action == 'armor' then
         ZDM.lib.fillArmour(src)
@@ -770,11 +810,36 @@ function ZDM.actions.handle(reqId, data)
         local msg = tostring(data.message or '')
         if msg == '' then return replyAction(reqId, false, '消息不能为空') end
         ZDM.lib.notify(src, msg)
+        if ZDM.txCompat and ZDM.txCompat.emit and src then
+            ZDM.txCompat.emit('playerDirectMessage', {
+                target = src,
+                author = tostring(data.author or 'ADMIN'),
+                message = msg,
+            })
+        end
         return replyAction(reqId, true, '已发送游戏内通知')
     elseif action == 'kick' then
         local reason = tostring(data.reason or '您已被管理员踢出服务器')
+        if ZDM.txCompat and ZDM.txCompat.emit and src then
+            ZDM.txCompat.emit('playerKicked', {
+                target = src,
+                author = tostring(data.author or 'ADMIN'),
+                reason = reason,
+                dropMessage = reason,
+            })
+        end
         DropPlayer(src, reason)
         return replyAction(reqId, true, '已踢出该玩家')
+    elseif action == 'tx_event' then
+        local evName = tostring(data and data.event or '')
+        local payload = (type(data and data.payload) == 'table') and data.payload or {}
+        if evName == '' then
+            return replyAction(reqId, false, 'txAdmin 事件名不能为空')
+        end
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            ZDM.txCompat.emit(evName, payload)
+        end
+        return replyAction(reqId, true, 'ok')
     end
 
     -- 交给其它资源通过 exports.zd_monitor:RegisterAction 注册的处理器

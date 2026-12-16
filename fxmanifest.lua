@@ -3,7 +3,7 @@ game 'gta5'
 
 author 'ZDAdmin'
 description 'ZDAdmin Built-in System Monitor & Quick Admin Menu'
-version '1.0.31'
+version '1.0.33'
 
 ui_page 'nui/index.html'
 
@@ -18,6 +18,7 @@ server_scripts {
     'server/boot.lua',
     -- 适配模块（按此顺序加载；新增模块需要在这里登记，然后 refresh + restart zd_monitor）
     'server/modules/framework.lua',
+    'server/modules/tx_compat.lua',
     'server/modules/tx_logs.lua',
     'server/modules/server_logs.lua',
     'server/modules/chat.lua',
