@@ -2257,8 +2257,10 @@ document.addEventListener('keydown', (e) => {
   const detailMessages = document.getElementById('tk-detail-messages');
   const replyBox = document.getElementById('tk-reply-box');
   const replyInput = document.getElementById('tk-reply-input');
+  const replyCaptureBtn = document.getElementById('tk-reply-capture');
   const replyFile = document.getElementById('tk-reply-file');
   const replyShotsEl = document.getElementById('tk-reply-shots');
+  const replyTip = document.getElementById('tk-reply-tip');
   const replySendBtn = document.getElementById('tk-reply-send');
 
   const newTitle = document.getElementById('tk-new-title');
@@ -2455,22 +2457,26 @@ document.addEventListener('keydown', (e) => {
     return outCanvas.toDataURL('image/jpeg', 0.85);
   }
 
-  async function captureGameScreen() {
-    captureHint.textContent = '正在通过 x-cfx-game-view 截取当前游戏画面...';
+  async function captureGameScreen(targetArr = newShots, targetEl = newShotsEl, hintEl = captureHint) {
+    if (hintEl) hintEl.textContent = '正在通过 x-cfx-game-view 截取当前游戏画面...';
     const wasHidden = overlay.classList.contains('hidden');
     overlay.style.opacity = '0';
     try {
       await new Promise((r) => setTimeout(r, 60));
       const dataUrl = await captureCfxGameViewDataURL();
       if (!wasHidden) overlay.style.opacity = '';
-      if (dataUrl && newShots.length < 4) {
-        newShots.unshift(dataUrl);
+      if (dataUrl && targetArr.length < 4) {
+        targetArr.unshift(dataUrl);
         const removeFn = (i) => {
-          newShots.splice(i, 1);
-          renderShotThumbnails(newShotsEl, newShots, removeFn);
+          targetArr.splice(i, 1);
+          renderShotThumbnails(targetEl, targetArr, removeFn);
         };
-        renderShotThumbnails(newShotsEl, newShots, removeFn);
-        captureHint.textContent = '已自动截取当前游戏画面（也可继续 Ctrl+V 粘贴或上传更多截图）。';
+        renderShotThumbnails(targetEl, targetArr, removeFn);
+        if (hintEl) hintEl.textContent = '已截取当前游戏画面（也可继续 Ctrl+V 粘贴或上传更多截图）。';
+        return;
+      }
+      if (targetArr.length >= 4 && hintEl) {
+        hintEl.textContent = '最多支持附加 4 张截图，请先移除部分截图后再试。';
         return;
       }
     } catch {
@@ -2478,7 +2484,7 @@ document.addEventListener('keydown', (e) => {
     } finally {
       if (!wasHidden) overlay.style.opacity = '';
     }
-    captureHint.textContent = '提示：当前环境未能自动抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击右侧「上传图片」。';
+    if (hintEl) hintEl.textContent = '提示：当前环境未能自动抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击「选择图片」。';
   }
 
   function renderList(items) {
@@ -2598,7 +2604,10 @@ document.addEventListener('keydown', (e) => {
     overlay.classList.add('hidden');
     postNUI('ticketClose');
   };
-  recaptureBtn.onclick = () => captureGameScreen();
+  recaptureBtn.onclick = () => captureGameScreen(newShots, newShotsEl, captureHint);
+  if (replyCaptureBtn) {
+    replyCaptureBtn.onclick = () => captureGameScreen(replyShots, replyShotsEl, replyTip);
+  }
 
   newFile.onchange = (e) => {
     const removeFn = (i) => {

@@ -214,11 +214,12 @@
             <textarea id="tk-reply-input" class="tk-textarea" rows="2" placeholder="输入补充说明，支持直接 Ctrl+V 粘贴剪贴板截图..."></textarea>
             <div id="tk-reply-shots" class="tk-shots"></div>
             <div class="tk-reply-actions">
+              <button id="tk-reply-capture" class="tk-btn-ghost" type="button">截取游戏画面</button>
               <label class="tk-btn-ghost tk-upload-lbl">
                 选择图片
                 <input id="tk-reply-file" type="file" accept="image/*" multiple class="hidden" />
               </label>
-              <span class="tk-tip">支持 Ctrl+V 粘贴剪贴板截图（最多 4 张）</span>
+              <span id="tk-reply-tip" class="tk-tip">支持直接截取画面、Ctrl+V 粘贴或选择图片（最多 4 张）</span>
               <button id="tk-reply-send" class="tk-btn-primary" type="button">发送附言</button>
             </div>
           </div>
