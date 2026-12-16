@@ -343,25 +343,14 @@ function ZDM.actions.handle(reqId, data)
         if msg == '' then
             return replyAction(reqId, false, '公告内容不能为空')
         end
+        local author = tostring(data and data.author or 'ADMIN')
+        TriggerClientEvent('zd:client:announce', -1, author, msg)
         if ZDM.txCompat and ZDM.txCompat.emit then
             ZDM.txCompat.emit('announcement', {
-                author = tostring(data and data.author or 'ADMIN'),
+                author = author,
                 message = msg,
             })
         end
-        if ZDM.lib and ZDM.lib.notify then
-            for _, pid in ipairs(GetPlayers()) do
-                local tid = tonumber(pid)
-                if tid then
-                    pcall(ZDM.lib.notify, tid, '[全服公告] ' .. msg, 'info')
-                end
-            end
-        end
-        TriggerClientEvent('chat:addMessage', -1, {
-            color = { 56, 189, 248 },
-            multiline = true,
-            args = { '[系统公告]', msg }
-        })
         return replyAction(reqId, true, '已发送全局公告')
     elseif action == 'revive_all' then
         local cnt = 0
