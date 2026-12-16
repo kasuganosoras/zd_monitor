@@ -1687,16 +1687,87 @@ end)
 RegisterNetEvent('zd_monitor:clientAction', function(action, data)
     local ped = PlayerPedId()
     if action == 'teleport' and data then
-        local target = ped
-        if IsPedInAnyVehicle(ped, false) then
-            local veh = GetVehiclePedIsIn(ped, false)
-            if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == ped then
-                target = veh
+        if data.find_ground then
+            CreateThread(function()
+                DoScreenFadeOut(300)
+                local fadeStart = GetGameTimer()
+                while not IsScreenFadedOut() and (GetGameTimer() - fadeStart) < 1000 do
+                    Wait(10)
+                end
+
+                local p = PlayerPedId()
+                local target = p
+                local inVeh = false
+                if IsPedInAnyVehicle(p, false) then
+                    local veh = GetVehiclePedIsIn(p, false)
+                    if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == p then
+                        target = veh
+                        inVeh = true
+                    end
+                end
+
+                local tx = (tonumber(data.x) or 0.0) + 0.0
+                local ty = (tonumber(data.y) or 0.0) + 0.0
+                FreezeEntityPosition(target, true)
+
+                RequestCollisionAtCoord(tx, ty, 1000.0)
+                SetEntityCoordsNoOffset(target, tx, ty, 1000.0, false, false, false)
+                NewLoadSceneStart(tx, ty, 1000.0, tx, ty, 0.0, 50.0, 0)
+                local loadStart = GetGameTimer()
+                while (not HasCollisionLoadedAroundEntity(target) or (IsNewLoadSceneActive() and not IsNewLoadSceneLoaded())) and (GetGameTimer() - loadStart) < 2500 do
+                    RequestCollisionAtCoord(tx, ty, 1000.0)
+                    Wait(50)
+                end
+                if IsNewLoadSceneActive() then
+                    NewLoadSceneStop()
+                end
+
+                local groundFound = false
+                local groundZ = 0.0
+                for probeZ = 1000.0, 0.0, -50.0 do
+                    RequestCollisionAtCoord(tx, ty, probeZ)
+                    SetEntityCoordsNoOffset(target, tx, ty, probeZ, false, false, false)
+                    Wait(30)
+                    local found, gz = GetGroundZFor_3dCoord(tx, ty, probeZ + 10.0, false)
+                    if found then
+                        groundFound = true
+                        groundZ = gz
+                        break
+                    end
+                end
+
+                local finalZ = groundZ + 1.0
+                if not groundFound then
+                    local hasWater, waterZ = GetWaterHeight(tx, ty, 50.0)
+                    if hasWater then
+                        finalZ = waterZ + 1.0
+                    else
+                        finalZ = 50.0
+                    end
+                end
+
+                SetEntityCoordsNoOffset(target, tx, ty, finalZ, false, false, false)
+                if inVeh and groundFound then
+                    SetVehicleOnGroundProperly(target)
+                end
+                if data.h ~= nil then
+                    SetEntityHeading(target, (tonumber(data.h) or 0.0) + 0.0)
+                end
+                FreezeEntityPosition(target, false)
+                DoScreenFadeIn(400)
+            end)
+        else
+            local target = ped
+            if IsPedInAnyVehicle(ped, false) then
+                local veh = GetVehiclePedIsIn(ped, false)
+                if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == ped then
+                    target = veh
+                end
             end
-        end
-        SetEntityCoords(target, (data.x or 0.0) + 0.0, (data.y or 0.0) + 0.0, (data.z or 0.0) + 0.0, false, false, false, false)
-        if data.h ~= nil then
-            SetEntityHeading(target, (data.h or 0.0) + 0.0)
+            SetEntityCoords(target, (data.x or 0.0) + 0.0, (data.y or 0.0) + 0.0, (data.z or 0.0) + 0.0, false, false, false, false)
+            if data.h ~= nil then
+                SetEntityHeading(target, (data.h or 0.0) + 0.0)
+            end
         end
     elseif action == 'heal' or action == 'revive' then
         local isDead = IsEntityDead(ped) or GetEntityHealth(ped) <= 0 or (LocalPlayer and LocalPlayer.state and (LocalPlayer.state.dead or LocalPlayer.state.down or LocalPlayer.state.isDead or LocalPlayer.state.inLaststand))

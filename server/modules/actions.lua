@@ -687,9 +687,13 @@ function ZDM.actions.handle(reqId, data)
             x = tonumber(data.x) or 0.0,
             y = tonumber(data.y) or 0.0,
             z = tonumber(data.z) or 0.0,
-            h = tonumber(data.h) or 0.0
+            h = tonumber(data.h) or 0.0,
+            find_ground = data.find_ground == true
         }
         TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+        if pos.find_ground then
+            return replyAction(reqId, true, ('正在安全传送至 %.2f, %.2f（自动探测地面）'):format(pos.x, pos.y))
+        end
         return replyAction(reqId, true, ('已传送至 %.2f, %.2f, %.2f'):format(pos.x, pos.y, pos.z))
     elseif action == 'teleport_player' then
         local targetSrc = findOnlineSource(data.target_identifier, data.target_id)
