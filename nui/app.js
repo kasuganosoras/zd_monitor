@@ -2227,3 +2227,401 @@ document.addEventListener('keydown', (e) => {
   window.addEventListener('scroll', hide, true);
   window.addEventListener('blur', hide);
 })();
+
+// ==================== 支持工单 NUI 模块 ====================
+(() => {
+  const overlay = document.getElementById('ticket-overlay');
+  if (!overlay) return;
+
+  const viewList = document.getElementById('tk-view-list');
+  const viewDetail = document.getElementById('tk-view-detail');
+  const viewNew = document.getElementById('tk-view-new');
+  const tabList = document.getElementById('tk-tab-list');
+  const tabNew = document.getElementById('tk-tab-new');
+  const closeBtn = document.getElementById('tk-close-btn');
+  const refreshBtn = document.getElementById('tk-refresh-btn');
+  const listEl = document.getElementById('tk-list-items');
+
+  const detailBack = document.getElementById('tk-detail-back');
+  const detailNo = document.getElementById('tk-detail-no');
+  const detailStatus = document.getElementById('tk-detail-status');
+  const detailProgress = document.getElementById('tk-progress');
+  const detailTitle = document.getElementById('tk-detail-title');
+  const detailCat = document.getElementById('tk-detail-cat');
+  const detailAssignee = document.getElementById('tk-detail-assignee');
+  const detailResWrap = document.getElementById('tk-detail-resolution-wrap');
+  const detailRes = document.getElementById('tk-detail-resolution');
+  const detailContent = document.getElementById('tk-detail-content');
+  const detailShots = document.getElementById('tk-detail-shots');
+  const detailTimeline = document.getElementById('tk-detail-timeline');
+  const detailMessages = document.getElementById('tk-detail-messages');
+  const replyBox = document.getElementById('tk-reply-box');
+  const replyInput = document.getElementById('tk-reply-input');
+  const replyFile = document.getElementById('tk-reply-file');
+  const replyShotsEl = document.getElementById('tk-reply-shots');
+  const replySendBtn = document.getElementById('tk-reply-send');
+
+  const newTitle = document.getElementById('tk-new-title');
+  const newCat = document.getElementById('tk-new-category');
+  const newContent = document.getElementById('tk-new-content');
+  const newFile = document.getElementById('tk-new-file');
+  const newShotsEl = document.getElementById('tk-new-shots');
+  const captureHint = document.getElementById('tk-capture-hint');
+  const recaptureBtn = document.getElementById('tk-recapture-btn');
+  const submitBtn = document.getElementById('tk-submit-btn');
+
+  let currentTab = 'list';
+  let currentTicketId = 0;
+  let newShots = [];
+  let replyShots = [];
+
+  const STATUS_TEXT = {
+    open: '待受理',
+    in_progress: '处理中',
+    waiting_player: '等待补充',
+    resolved: '已解决',
+    closed: '已关闭'
+  };
+  const CAT_TEXT = {
+    bug: 'Bug 反馈',
+    player_report: '玩家举报',
+    appeal: '封禁/处罚申诉',
+    stuck: '卡住/异常求助',
+    refund: '物品/资产异常',
+    other: '其它咨询'
+  };
+
+  function switchView(mode) {
+    currentTab = mode;
+    viewList.classList.toggle('hidden', mode !== 'list');
+    viewDetail.classList.toggle('hidden', mode !== 'detail');
+    viewNew.classList.toggle('hidden', mode !== 'new');
+    tabList.classList.toggle('active', mode === 'list' || mode === 'detail');
+    tabNew.classList.toggle('active', mode === 'new');
+    if (mode === 'new' && newShots.length === 0) {
+      captureGameScreen();
+    }
+  }
+
+  function renderShotThumbnails(container, arr, onRemove) {
+    container.innerHTML = '';
+    arr.forEach((src, idx) => {
+      const card = document.createElement('div');
+      card.className = 'tk-shot-card';
+      const img = document.createElement('img');
+      img.src = src;
+      card.appendChild(img);
+      if (onRemove) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'tk-shot-del';
+        del.textContent = '✕';
+        del.onclick = () => onRemove(idx);
+        card.appendChild(del);
+      }
+      container.appendChild(card);
+    });
+  }
+
+  async function fileToCompressedDataURL(fileOrBlob) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 1280;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = () => resolve(null);
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(fileOrBlob);
+    });
+  }
+
+  async function addFilesToShots(files, targetArr, container, onRemove) {
+    for (const f of Array.from(files || [])) {
+      if (targetArr.length >= 4) break;
+      if (!f.type.startsWith('image/')) continue;
+      const dataUrl = await fileToCompressedDataURL(f);
+      if (dataUrl) targetArr.push(dataUrl);
+    }
+    renderShotThumbnails(container, targetArr, onRemove);
+  }
+
+  async function captureGameScreen() {
+    captureHint.textContent = '正在尝试自动截取当前游戏画面...';
+    try {
+      // 1. 尝试 FiveM 客户端内置或浏览器 getDisplayMedia 抓帧
+      if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+        const wasHidden = overlay.classList.contains('hidden');
+        overlay.style.opacity = '0';
+        await new Promise((r) => setTimeout(r, 80));
+        try {
+          const stream = await navigator.mediaDevices.getDisplayMedia({
+            video: { displaySurface: 'window' },
+            audio: false
+          });
+          const track = stream.getVideoTracks()[0];
+          const video = document.createElement('video');
+          video.srcObject = stream;
+          await video.play();
+          const canvas = document.createElement('canvas');
+          const maxW = 1280;
+          const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          track.stop();
+          stream.getTracks().forEach((t) => t.stop());
+          if (!wasHidden) overlay.style.opacity = '';
+          if (newShots.length < 4 && dataUrl) {
+            newShots.unshift(dataUrl);
+            renderShotThumbnails(newShotsEl, newShots, (i) => {
+              newShots.splice(i, 1);
+              renderShotThumbnails(newShotsEl, newShots, arguments.callee);
+            });
+            captureHint.textContent = '已自动截取当前游戏画面（也可继续 Ctrl+V 粘贴更多截图）。';
+            return;
+          }
+        } finally {
+          if (!wasHidden) overlay.style.opacity = '';
+        }
+      }
+    } catch {
+      // 忽略权限拒绝或 CEF 不支持 getDisplayMedia 的情况
+    }
+    captureHint.textContent = '提示：若未自动弹出画面抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击右侧「上传图片」。';
+  }
+
+  function renderList(items) {
+    if (!items || !items.length) {
+      listEl.innerHTML = '<div class="tk-hint" style="padding:24px;text-align:center;">您暂未提交过任何支持工单，点击右上角「提交新工单」即可发起求助。</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    for (const t of items) {
+      const card = document.createElement('div');
+      card.className = 'tk-item';
+      card.innerHTML = `
+        <div class="tk-item-top">
+          <span class="tk-item-title">${escapeHtml(t.title)}</span>
+          <span class="tk-status-badge ${escapeHtml(t.status)}">${STATUS_TEXT[t.status] || escapeHtml(t.status)}</span>
+        </div>
+        <div class="tk-item-meta">
+          <span>编号：${escapeHtml(t.ticket_no)}</span>
+          <span>类型：${CAT_TEXT[t.category] || escapeHtml(t.category)}</span>
+          <span>负责人：${escapeHtml(t.assignee_name || '待受理')}</span>
+        </div>
+      `;
+      card.onclick = () => {
+        currentTicketId = t.id;
+        postNUI('ticketGetDetail', { ticket_id: t.id });
+      };
+      listEl.appendChild(card);
+    }
+  }
+
+  function renderDetail(data) {
+    const t = data && data.ticket;
+    if (!t) return;
+    currentTicketId = t.id;
+    detailNo.textContent = t.ticket_no;
+    detailStatus.className = 'tk-status-badge ' + t.status;
+    detailStatus.textContent = STATUS_TEXT[t.status] || t.status;
+    detailTitle.textContent = t.title;
+    detailCat.textContent = CAT_TEXT[t.category] || t.category;
+    detailAssignee.textContent = t.assignee_name || '待受理';
+
+    const steps = [
+      { key: 'open', label: '1. 已提交（待受理）' },
+      { key: 'in_progress', label: '2. 管理员处理中' },
+      { key: 'waiting_player', label: '3. 沟通补充' },
+      { key: 'resolved', label: t.status === 'closed' ? '4. 已关闭' : '4. 已解决' }
+    ];
+    const order = { open: 0, in_progress: 1, waiting_player: 2, resolved: 3, closed: 3 };
+    const curIdx = order[t.status] ?? 0;
+    detailProgress.innerHTML = steps
+      .map((s, idx) => {
+        const cls = idx < curIdx ? 'done' : idx === curIdx ? 'current' : '';
+        return `<div class="tk-step ${cls}">${s.label}</div>`;
+      })
+      .join('');
+
+    if (t.resolution) {
+      detailResWrap.classList.remove('hidden');
+      detailRes.textContent = t.resolution;
+    } else {
+      detailResWrap.classList.add('hidden');
+    }
+
+    detailContent.textContent = t.content || '';
+    renderShotThumbnails(detailShots, t.screenshots || [], null);
+
+    const tls = data.timelines || [];
+    detailTimeline.innerHTML = tls
+      .map((tl) => `<div class="tk-tl-row"><span>${escapeHtml(tl.detail)}</span><span>${new Date(tl.created_at).toLocaleString('zh-CN', { hour12: false })}</span></div>`)
+      .join('') || '<div class="tk-hint">暂无记录</div>';
+
+    const msgs = data.messages || [];
+    detailMessages.innerHTML = '';
+    if (!msgs.length) {
+      detailMessages.innerHTML = '<div class="tk-hint">暂无往来附言</div>';
+    } else {
+      for (const m of msgs) {
+        const div = document.createElement('div');
+        div.className = 'tk-msg ' + (m.sender_type === 'admin' ? 'admin' : '');
+        div.innerHTML = `
+          <div class="tk-msg-head">
+            <span>${m.sender_type === 'admin' ? '管理员 · ' : '我 · '}${escapeHtml(m.sender_name)}</span>
+            <span>${new Date(m.created_at).toLocaleString('zh-CN', { hour12: false })}</span>
+          </div>
+          <div>${escapeHtml(m.content || '')}</div>
+        `;
+        if (m.attachments && m.attachments.length) {
+          const shotsDiv = document.createElement('div');
+          shotsDiv.className = 'tk-shots';
+          renderShotThumbnails(shotsDiv, m.attachments, null);
+          div.appendChild(shotsDiv);
+        }
+        detailMessages.appendChild(div);
+      }
+    }
+
+    replyBox.classList.toggle('hidden', t.status === 'closed');
+    switchView('detail');
+  }
+
+  tabList.onclick = () => {
+    switchView('list');
+    postNUI('ticketRefreshList');
+  };
+  tabNew.onclick = () => switchView('new');
+  detailBack.onclick = () => {
+    switchView('list');
+    postNUI('ticketRefreshList');
+  };
+  refreshBtn.onclick = () => postNUI('ticketRefreshList');
+  closeBtn.onclick = () => {
+    overlay.classList.add('hidden');
+    postNUI('ticketClose');
+  };
+  recaptureBtn.onclick = () => captureGameScreen();
+
+  newFile.onchange = (e) => {
+    const removeFn = (i) => {
+      newShots.splice(i, 1);
+      renderShotThumbnails(newShotsEl, newShots, removeFn);
+    };
+    addFilesToShots(e.target.files, newShots, newShotsEl, removeFn);
+    e.target.value = '';
+  };
+
+  replyFile.onchange = (e) => {
+    const removeFn = (i) => {
+      replyShots.splice(i, 1);
+      renderShotThumbnails(replyShotsEl, replyShots, removeFn);
+    };
+    addFilesToShots(e.target.files, replyShots, replyShotsEl, removeFn);
+    e.target.value = '';
+  };
+
+  overlay.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (const it of items) {
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (!files.length) return;
+    e.preventDefault();
+    if (currentTab === 'new') {
+      const removeFn = (i) => {
+        newShots.splice(i, 1);
+        renderShotThumbnails(newShotsEl, newShots, removeFn);
+      };
+      addFilesToShots(files, newShots, newShotsEl, removeFn);
+    } else if (currentTab === 'detail') {
+      const removeFn = (i) => {
+        replyShots.splice(i, 1);
+        renderShotThumbnails(replyShotsEl, replyShots, removeFn);
+      };
+      addFilesToShots(files, replyShots, replyShotsEl, removeFn);
+    }
+  });
+
+  submitBtn.onclick = () => {
+    const title = (newTitle.value || '').trim();
+    const content = (newContent.value || '').trim();
+    if (!title || !content) return;
+    submitBtn.disabled = true;
+    postNUI('ticketCreate', {
+      title,
+      category: newCat.value || 'other',
+      content,
+      screenshots: newShots
+    });
+  };
+
+  replySendBtn.onclick = () => {
+    const content = (replyInput.value || '').trim();
+    if (!currentTicketId || (!content && !replyShots.length)) return;
+    replySendBtn.disabled = true;
+    postNUI('ticketReply', {
+      ticket_id: currentTicketId,
+      content,
+      attachments: replyShots
+    });
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (overlay.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      overlay.classList.add('hidden');
+      postNUI('ticketClose');
+    }
+  });
+
+  window.addEventListener('message', (ev) => {
+    const d = ev.data || {};
+    if (d.type === 'ticketOpen') {
+      overlay.classList.remove('hidden');
+      switchView('list');
+    } else if (d.type === 'ticketList') {
+      renderList(d.items || []);
+    } else if (d.type === 'ticketDetail') {
+      if (d.ok && d.data) renderDetail(d.data);
+    } else if (d.type === 'ticketCreateResult') {
+      submitBtn.disabled = false;
+      if (d.ok) {
+        newTitle.value = '';
+        newContent.value = '';
+        newShots = [];
+        renderShotThumbnails(newShotsEl, newShots, null);
+        switchView('list');
+        postNUI('ticketRefreshList');
+      }
+    } else if (d.type === 'ticketReplyResult') {
+      replySendBtn.disabled = false;
+      if (d.ok) {
+        replyInput.value = '';
+        replyShots = [];
+        renderShotThumbnails(replyShotsEl, replyShots, null);
+        if (currentTicketId) postNUI('ticketGetDetail', { ticket_id: currentTicketId });
+      }
+    }
+  });
+})();
