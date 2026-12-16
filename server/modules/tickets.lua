@@ -103,3 +103,11 @@ RegisterNetEvent('zd:server:ticketReply', function(payload)
         TriggerClientEvent('zd:client:ticketReplyResult', src, code == 200, data)
     end)
 end)
+
+local ticketCmd = GetConvar('zdAdmin-ticketCommand', 'ticket'):gsub('^/', '')
+if ticketCmd == '' then ticketCmd = 'ticket' end
+RegisterCommand(ticketCmd, function(src)
+    if src and src > 0 then
+        TriggerClientEvent('zd:client:openTicketUI', src)
+    end
+end, false)

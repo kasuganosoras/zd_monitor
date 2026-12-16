@@ -152,7 +152,17 @@ RegisterCommand(ticketCommand, function()
     openTicketUI()
 end, false)
 
+RegisterNetEvent('zd:client:openTicketUI', function()
+    openTicketUI()
+end)
+
 RegisterKeyMapping(ticketCommand, '打开 ZDAdmin 支持工单', 'keyboard', ticketKeybind)
+
+CreateThread(function()
+    Wait(1000)
+    TriggerEvent('chat:addSuggestion', '/' .. ticketCommand, '打开玩家支持工单')
+    print(('[ZDAdmin] 工单系统已加载: enabled=%s cmd=/%s key=%s'):format(tostring(ticketEnabled), ticketCommand, ticketKeybind))
+end)
 
 RegisterNUICallback('ticketClose', function(_, cb)
     ticketOpen = false
