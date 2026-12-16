@@ -92,7 +92,11 @@ AddEventHandler('zd_monitor:internal:chatProbeReport', function(report)
         source_id = tonumber(report.source_id) or 0,
         player_name = tostring(report.player_name or ''),
         args = type(report.args) == 'table' and report.args or {}
-    })
+    }, function(code, body)
+        if code ~= 200 then
+            print('[ZDAdmin Probe] 上报事件失败 HTTP ' .. tostring(code) .. ': ' .. tostring(body))
+        end
+    end)
 end)
 
 -- 默认内置兼容事件
