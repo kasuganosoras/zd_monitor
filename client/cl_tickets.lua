@@ -28,9 +28,24 @@ local function collectNearbyEntities(ped, pCoords)
                     local ec = GetEntityCoords(ent)
                     local dist = #(pCoords - ec)
                     if dist <= 35.0 then
+                        local modelHash = GetEntityModel(ent)
+                        local modelName = ''
+                        if GetEntityArchetypeName then
+                            local okName, arch = pcall(GetEntityArchetypeName, ent)
+                            if okName and type(arch) == 'string' and arch ~= '' and arch ~= '0' then
+                                modelName = arch
+                            end
+                        end
+                        if modelName == '' and cfg.kind == 'vehicle' then
+                            local disp = GetDisplayNameFromVehicleModel(modelHash)
+                            if disp and disp ~= '' and disp ~= 'CARNOTFOUND' then
+                                modelName = disp
+                            end
+                        end
                         out[#out + 1] = {
                             kind = cfg.kind,
-                            model = GetEntityModel(ent),
+                            model = modelHash,
+                            model_name = modelName,
                             distance = round2(dist),
                             mission = IsEntityAMissionEntity(ent)
                         }

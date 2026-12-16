@@ -2310,6 +2310,13 @@ document.addEventListener('keydown', (e) => {
       card.className = 'tk-shot-card';
       const img = document.createElement('img');
       img.src = src;
+      img.onclick = () => {
+        const box = document.createElement('div');
+        box.className = 'tk-lightbox';
+        box.innerHTML = `<img src="${src}" />`;
+        box.onclick = () => box.remove();
+        document.body.appendChild(box);
+      };
       card.appendChild(img);
       if (onRemove) {
         const del = document.createElement('button');
@@ -2540,32 +2547,37 @@ document.addEventListener('keydown', (e) => {
 
     const tls = data.timelines || [];
     detailTimeline.innerHTML = tls
-      .map((tl) => `<div class="tk-tl-row"><span>${escapeHtml(tl.detail)}</span><span>${new Date(tl.created_at).toLocaleString('zh-CN', { hour12: false })}</span></div>`)
-      .join('') || '<div class="tk-hint">暂无记录</div>';
+      .map((tl) => `<div class="tk-tl-row"><span>${escapeHtml(tl.detail)}</span><span class="tk-tl-time">${new Date(tl.created_at).toLocaleString('zh-CN', { hour12: false })}</span></div>`)
+      .join('') || '<div class="tk-hint" style="padding:4px 0;">暂无流程记录</div>';
 
     const msgs = data.messages || [];
     detailMessages.innerHTML = '';
     if (!msgs.length) {
-      detailMessages.innerHTML = '<div class="tk-hint">暂无往来附言</div>';
+      detailMessages.innerHTML = '<div class="tk-hint" style="text-align:center;padding:12px 0;">暂无往来附言，如有补充可在下方发送</div>';
     } else {
       for (const m of msgs) {
-        const div = document.createElement('div');
-        div.className = 'tk-msg ' + (m.sender_type === 'admin' ? 'admin' : '');
-        div.innerHTML = `
-          <div class="tk-msg-head">
-            <span>${m.sender_type === 'admin' ? '管理员 · ' : '我 · '}${escapeHtml(m.sender_name)}</span>
-            <span>${new Date(m.created_at).toLocaleString('zh-CN', { hour12: false })}</span>
+        const isAdmin = m.sender_type === 'admin';
+        const row = document.createElement('div');
+        row.className = 'tk-msg-row ' + (isAdmin ? 'admin' : 'player');
+        const timeStr = new Date(m.created_at).toLocaleString('zh-CN', { hour12: false });
+        row.innerHTML = `
+          <div class="tk-msg-meta">
+            <span class="tk-msg-role">${isAdmin ? '管理员' : '我'}</span>
+            <span>${escapeHtml(m.sender_name)}</span>
+            <span>·</span>
+            <span>${timeStr}</span>
           </div>
-          <div>${escapeHtml(m.content || '')}</div>
+          <div class="tk-msg-bubble">${escapeHtml(m.content || (m.attachments?.length ? '[图片]' : ''))}</div>
         `;
         if (m.attachments && m.attachments.length) {
           const shotsDiv = document.createElement('div');
           shotsDiv.className = 'tk-shots';
           renderShotThumbnails(shotsDiv, m.attachments, null);
-          div.appendChild(shotsDiv);
+          row.querySelector('.tk-msg-bubble').appendChild(shotsDiv);
         }
-        detailMessages.appendChild(div);
+        detailMessages.appendChild(row);
       }
+      detailMessages.scrollTop = detailMessages.scrollHeight;
     }
 
     replyBox.classList.toggle('hidden', t.status === 'closed');

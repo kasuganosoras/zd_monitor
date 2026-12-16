@@ -59,6 +59,12 @@ RegisterNetEvent('zd:server:ticketCreate', function(payload)
     local p = type(payload) == 'table' and payload or {}
     local license, idents = resolvePlayerIdents(src)
     local name = GetPlayerName(src) or ('Player_' .. tostring(src))
+    if ZDM.lib and ZDM.lib.resolveIdentity then
+        local okIdent, _, fwName = pcall(ZDM.lib.resolveIdentity, src)
+        if okIdent and fwName and fwName ~= '' then
+            name = tostring(fwName)
+        end
+    end
     ZDM.post('/tickets/create', {
         license = license,
         identifiers = idents,
@@ -86,6 +92,12 @@ RegisterNetEvent('zd:server:ticketReply', function(payload)
     local p = type(payload) == 'table' and payload or {}
     local license = resolvePlayerIdents(src)
     local name = GetPlayerName(src) or ('Player_' .. tostring(src))
+    if ZDM.lib and ZDM.lib.resolveIdentity then
+        local okIdent, _, fwName = pcall(ZDM.lib.resolveIdentity, src)
+        if okIdent and fwName and fwName ~= '' then
+            name = tostring(fwName)
+        end
+    end
     ZDM.post('/tickets/reply', {
         ticket_id = tonumber(p.ticket_id) or 0,
         license = license,
