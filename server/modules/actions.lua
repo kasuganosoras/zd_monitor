@@ -901,6 +901,17 @@ function ZDM.actions.handle(reqId, data)
             ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
         end
         return replyAction(reqId, true, 'ok')
+    elseif action == 'mute' or action == 'unmute' then
+        local src = resolveOnlineSource(data)
+        if not src then
+            return replyAction(reqId, false, '玩家当前不在线')
+        end
+        local isMute = (action == 'mute')
+        ZDM.state.mutedPlayers[tostring(src)] = isMute or nil
+        if ZDM.lib and ZDM.lib.notify then
+            ZDM.lib.notify(src, isMute and '管理员已对您开启禁言' or '管理员已解除您的禁言', isMute and 'warning' or 'success')
+        end
+        return replyAction(reqId, true, isMute and '已禁言该玩家' or '已解除该玩家禁言')
     elseif action == 'set_chat_adapter' then
         if ZDM.applyChatAdapterConfig then
             ZDM.applyChatAdapterConfig(data and data.config)

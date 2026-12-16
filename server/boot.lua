@@ -54,6 +54,7 @@ ZDM = {
     state = {
         frozenPlayers = {},
         godmodePlayers = {},
+        mutedPlayers = {},
         globalMuted = false,
         checkJoinPolicy = {
             failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
@@ -83,6 +84,7 @@ AddEventHandler('playerDropped', function()
     local src = source
     if src then
         ZDM.state.godmodePlayers[tostring(src)] = nil
+        ZDM.state.mutedPlayers[tostring(src)] = nil
     end
 end)
 
@@ -491,6 +493,7 @@ local function collectPlayers()
             ping = GetPlayerPing(id),
             routing_bucket = routingBucket,
             invincible = invincible,
+            muted = ZDM.state.mutedPlayers[tostring(id)] == true,
             inVehicle = veh ~= 0,
             in_vehicle = veh ~= 0,
             plate = plate,

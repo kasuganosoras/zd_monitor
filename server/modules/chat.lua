@@ -56,14 +56,23 @@ local function extractByPath(args, pathStr)
 end
 
 local function checkGlobalMuted(src)
-    if not ZDM.state.globalMuted then return false end
     local sid = tonumber(src) or 0
     if sid <= 0 then return false end
-    CancelEvent()
-    if ZDM.lib and ZDM.lib.notify then
-        ZDM.lib.notify(sid, '当前处于全服禁言状态，暂无法发送聊天消息', 'warning')
+    if ZDM.state.globalMuted then
+        CancelEvent()
+        if ZDM.lib and ZDM.lib.notify then
+            ZDM.lib.notify(sid, '当前处于全服禁言状态，暂无法发送聊天消息', 'warning')
+        end
+        return true
     end
-    return true
+    if ZDM.state.mutedPlayers and ZDM.state.mutedPlayers[tostring(sid)] then
+        CancelEvent()
+        if ZDM.lib and ZDM.lib.notify then
+            ZDM.lib.notify(sid, '您已被管理员禁言，暂无法发送聊天消息', 'warning')
+        end
+        return true
+    end
+    return false
 end
 
 function ZDM.lib.isChatMuteSupported()
