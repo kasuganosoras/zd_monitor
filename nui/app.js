@@ -50,8 +50,28 @@ const LUCIDE_PATHS = {
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   pkg: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   skull: '<circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M8 20v2h8v-2"/><path d="m12.5 17-.5-1-.5 1h1z"/><path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/>'
 };
+
+function copyTextToClipboard(text) {
+  const value = String(text || '');
+  if (!value) return;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch {}
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(value).catch(() => {});
+  }
+}
 
 function lucideSvg(name) {
   const path = LUCIDE_PATHS[name] || LUCIDE_PATHS.sliders;
@@ -582,6 +602,12 @@ function getMenuSpec(id) {
         items.push({ icon: 'eye', label: '观战该玩家 (Spectate)', run: () => exec('spectate') });
       }
     }
+    if (hasPerm('players:view')) {
+      items.push(
+        { icon: 'copy', label: '快速复制坐标 (XYZ)', run: () => postNUI('copyPlayerCoords', { targetId: p.id, withHeading: false }) },
+        { icon: 'copy', label: '快速复制坐标 (XYZH)', run: () => postNUI('copyPlayerCoords', { targetId: p.id, withHeading: true }) }
+      );
+    }
     if (menuCaps.money && hasPerm('players:edit')) {
       items.push({ icon: 'wallet', label: '资金与账户管理', arrow: true, wide: 'menu', menu: 'playerMoney', run: () => pushMenu('playerMoney') });
     }
@@ -859,7 +885,9 @@ function getMenuSpec(id) {
           if (parts.length < 3) return;
           postNUI('selfAction', { action: 'tpCoords', x: parts[0], y: parts[1], z: parts[2] });
         }
-      }
+      },
+      { icon: 'copy', label: '快速复制自身坐标 (XYZ)', run: () => postNUI('selfAction', { action: 'copyCoords', withHeading: false }) },
+      { icon: 'copy', label: '快速复制自身坐标 (XYZH)', run: () => postNUI('selfAction', { action: 'copyCoords', withHeading: true }) }
     ];
     if (menuState.spectating) {
       items.push({
@@ -1905,6 +1933,8 @@ window.addEventListener('message', (ev) => {
     if (currentNode().id === 'players' || currentNode().id === 'root') {
       renderMenu();
     }
+  } else if (d.type === 'copyText') {
+    copyTextToClipboard(d.text);
   } else if (d.type === 'announce') {
     const b = document.getElementById('announce-banner');
     document.getElementById('announce-author').textContent = '公告 · ' + (d.author || '系统');

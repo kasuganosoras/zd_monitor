@@ -611,6 +611,14 @@ RegisterNUICallback('selfAction', function(data, cb)
         ResetPedVisibleDamage(ped)
         ClearPedWetness(ped)
         notify('已清洁人物外观')
+    elseif act == 'copyCoords' then
+        local c = GetEntityCoords(ped)
+        local h = GetEntityHeading(ped)
+        local text = (data and data.withHeading)
+            and string.format('%.2f, %.2f, %.2f, %.2f', c.x, c.y, c.z, h)
+            or string.format('%.2f, %.2f, %.2f', c.x, c.y, c.z)
+        SendNUIMessage({ type = 'copyText', text = text })
+        notify('已复制自身坐标: ' .. text)
     elseif act == 'tpWaypoint' then
         local blip = GetFirstBlipInfoId(8)
         if not DoesBlipExist(blip) then
@@ -1485,6 +1493,18 @@ end)
 RegisterNUICallback('playerAction', function(data, cb)
     TriggerServerEvent('zd:server:playerAction', data.targetId, data.action, data.extra, data.durationMinutes, data.payload)
     cb('ok')
+end)
+
+RegisterNUICallback('copyPlayerCoords', function(data, cb)
+    TriggerServerEvent('zd:server:getPlayerCoords', data and data.targetId, data and data.withHeading == true)
+    cb('ok')
+end)
+
+RegisterNetEvent('zd:client:copyText', function(text, notice)
+    local val = tostring(text or '')
+    if val == '' then return end
+    SendNUIMessage({ type = 'copyText', text = val })
+    notify(notice or ('已复制: ' .. val))
 end)
 
 RegisterNetEvent('zd:client:teleportCoords', function(x, y, z)

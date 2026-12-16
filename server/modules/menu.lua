@@ -573,3 +573,30 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
         end
     end)
 end)
+
+RegisterNetEvent('zd:server:getPlayerCoords', function(targetId, withHeading)
+    local src = source
+    checkAdminAccess(src, function(allowed, perms)
+        if not allowed then return end
+        if not hasPermission(perms, 'players:view') then
+            TriggerClientEvent('zd:client:notify', src, '权限不足，无法读取玩家坐标')
+            return
+        end
+        local tid = tonumber(targetId)
+        if not tid or tid <= 0 then
+            TriggerClientEvent('zd:client:notify', src, '无效的玩家 ID')
+            return
+        end
+        local tPed = GetPlayerPed(tid)
+        if not tPed or tPed == 0 then
+            TriggerClientEvent('zd:client:notify', src, '目标玩家不在线或实体未就绪')
+            return
+        end
+        local c = GetEntityCoords(tPed)
+        local h = GetEntityHeading(tPed)
+        local formatted = withHeading
+            and string.format('%.2f, %.2f, %.2f, %.2f', c.x, c.y, c.z, h)
+            or string.format('%.2f, %.2f, %.2f', c.x, c.y, c.z)
+        TriggerClientEvent('zd:client:copyText', src, formatted, ('已复制玩家 #%d 坐标: %s'):format(tid, formatted))
+    end)
+end)
