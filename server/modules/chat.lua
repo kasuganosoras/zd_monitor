@@ -76,25 +76,8 @@ local function checkGlobalMuted(src)
 end
 
 function ZDM.lib.isChatMuteSupported()
-    for _, res in ipairs({ 'chat', 'ice_chat', 'ice_chatV2', 'zerodream_chats', 'zerodream_chat', 'esx_chat_theme' }) do
-        if GetResourceState(res) == 'started' then
-            return true
-        end
-    end
-    if GetNumResources and GetResourceByFindIndex then
-        local total = GetNumResources() or 0
-        for i = 0, total - 1 do
-            local name = GetResourceByFindIndex(i)
-            if name and name:lower():find('chat', 1, true) and GetResourceState(name) == 'started' then
-                return true
-            end
-        end
-    end
-    local cfg = ZDM.state.chatAdapter
-    if type(cfg) == 'table' and cfg.enabled and tostring(cfg.capture_event or '') ~= '' then
-        return true
-    end
-    return false
+    -- zd_monitor 默认挂载 chatMessage / _chat:messageEntered / ice_chat:sendMessage 及聊天适配器事件，在线即可使用全服禁言
+    return ZDM.enabled == true
 end
 
 function ZDM.applyChatAdapterConfig(cfg)
