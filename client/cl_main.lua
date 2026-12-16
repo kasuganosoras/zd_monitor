@@ -440,17 +440,22 @@ RegisterNetEvent('zd:client:updatePlayers', function(players)
     end
 end)
 
-RegisterCommand('zd', function()
+local menuCommand = (GetConvar('zdAdmin-menuCommand', 'zd') or ''):gsub('^/', ''):gsub('^%s+', ''):gsub('%s+$', '')
+if menuCommand == '' then menuCommand = 'zd' end
+
+RegisterCommand(menuCommand, function()
     TriggerServerEvent('zd:server:requestOpenMenu')
 end, false)
 
-RegisterCommand('tx', function()
-    TriggerServerEvent('zd:server:requestOpenMenu')
-end, false)
+if menuCommand ~= 'tx' then
+    RegisterCommand('tx', function()
+        TriggerServerEvent('zd:server:requestOpenMenu')
+    end, false)
+end
 
-local menuKeybind = (GetConvar('zdAdmin-menuKeybind', 'F10') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+local menuKeybind = (GetConvar('zdAdmin-menuKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
 if menuKeybind ~= '' then
-    RegisterKeyMapping('zd', '打开 ZDAdmin 快捷管理菜单', 'keyboard', menuKeybind)
+    RegisterKeyMapping(menuCommand, '打开 ZDAdmin 快捷管理菜单', 'keyboard', menuKeybind)
 end
 
 RegisterNUICallback('close', function(_, cb)
@@ -533,15 +538,18 @@ local function toggleNoClipSelf(silent)
     TriggerServerEvent('zd:server:ptfxSync', nearby)
 end
 
-RegisterCommand('zd:noclip', function()
+local noclipCommand = (GetConvar('zdAdmin-noclipCommand', 'zd:noclip') or ''):gsub('^/', ''):gsub('^%s+', ''):gsub('%s+$', '')
+if noclipCommand == '' then noclipCommand = 'zd:noclip' end
+
+RegisterCommand(noclipCommand, function()
     if IsNuiFocused() or menuOpen or nuiTyping then return end
     if not adminAccess then return end
     toggleNoClipSelf(true)
 end, false)
 
-local noclipKeybind = (GetConvar('zdAdmin-noclipKeybind', 'INSERT') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+local noclipKeybind = (GetConvar('zdAdmin-noclipKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
 if noclipKeybind ~= '' then
-    RegisterKeyMapping('zd:noclip', 'ZDAdmin NoClip 开关', 'keyboard', noclipKeybind)
+    RegisterKeyMapping(noclipCommand, 'ZDAdmin NoClip 开关', 'keyboard', noclipKeybind)
 end
 
 RegisterNUICallback('selfAction', function(data, cb)
@@ -1939,7 +1947,10 @@ RegisterCommand('zdadmin', function()
     toggleWebAdmin()
 end, false)
 
-RegisterKeyMapping('zdadmin', '打开 ZDAdmin 完整管理面板', 'keyboard', 'I')
+local webAdminKeybind = (GetConvar('zdAdmin-webAdminKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if webAdminKeybind ~= '' then
+    RegisterKeyMapping('zdadmin', '打开 ZDAdmin 完整管理面板', 'keyboard', webAdminKeybind)
+end
 
 resolveClientAdminUrl = function(rawUrl)
     local url = tostring(rawUrl or ''):gsub('/+$', '')
