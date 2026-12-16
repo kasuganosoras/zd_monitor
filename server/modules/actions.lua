@@ -306,6 +306,143 @@ function ZDM.actions.handle(reqId, data)
             return replyAction(reqId, true, '已写入数据库（车辆当前未在游戏内打开）')
         end
         return replyAction(reqId, true, '已写入数据库')
+    elseif action == 'tx_event' then
+        local evName = tostring(data and data.event or '')
+        local payload = (type(data and data.payload) == 'table') and data.payload or {}
+        if evName == '' then
+            return replyAction(reqId, false, 'txAdmin 事件名不能为空')
+        end
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            ZDM.txCompat.emit(evName, payload)
+        end
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'set_check_join_policy' then
+        if ZDM.setCheckJoinPolicy then
+            ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
+        end
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'set_chat_adapter' then
+        if ZDM.applyChatAdapterConfig then
+            ZDM.applyChatAdapterConfig(data and data.config)
+        end
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'get_server_action_caps' then
+        local caps = (ZDM.lib and ZDM.lib.menuCapabilities and ZDM.lib.menuCapabilities()) or {}
+        local chatMute = (ZDM.lib and ZDM.lib.isChatMuteSupported and ZDM.lib.isChatMuteSupported()) or false
+        return replyAction(reqId, true, json.encode({
+            weather = caps.weather == true,
+            time = caps.time == true,
+            weather_types = caps.weatherTypes or {},
+            time_info = caps.timeInfo or {},
+            chat_mute = chatMute,
+            global_muted = ZDM.state.globalMuted == true,
+            global_frozen = ZDM.state.globalFrozen == true,
+        }))
+    elseif action == 'announce_all' then
+        local msg = tostring(data and data.message or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        if msg == '' then
+            return replyAction(reqId, false, '公告内容不能为空')
+        end
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            ZDM.txCompat.emit('announcement', {
+                author = tostring(data and data.author or 'ADMIN'),
+                message = msg,
+            })
+        end
+        if ZDM.lib and ZDM.lib.notify then
+            for _, pid in ipairs(GetPlayers()) do
+                local tid = tonumber(pid)
+                if tid then
+                    pcall(ZDM.lib.notify, tid, '[全服公告] ' .. msg, 'info')
+                end
+            end
+        end
+        TriggerClientEvent('chat:addMessage', -1, {
+            color = { 56, 189, 248 },
+            multiline = true,
+            args = { '[系统公告]', msg }
+        })
+        return replyAction(reqId, true, '已发送全局公告')
+    elseif action == 'revive_all' then
+        local cnt = 0
+        for _, pid in ipairs(GetPlayers()) do
+            local tid = tonumber(pid)
+            if tid and ZDM.lib and ZDM.lib.reviveOrHealTarget then
+                pcall(ZDM.lib.reviveOrHealTarget, tid)
+                cnt = cnt + 1
+            end
+        end
+        return replyAction(reqId, true, ('已为 %d 名在线玩家执行复活'):format(cnt))
+    elseif action == 'kick_all' then
+        local reason = tostring(data and data.reason or '服务器维护，管理员已踢出所有玩家')
+        if reason == '' then reason = '服务器维护，管理员已踢出所有玩家' end
+        local cnt = 0
+        for _, pid in ipairs(GetPlayers()) do
+            local tid = tonumber(pid)
+            if tid then
+                DropPlayer(tid, reason)
+                cnt = cnt + 1
+            end
+        end
+        return replyAction(reqId, true, ('已踢出 %d 名在线玩家'):format(cnt))
+    elseif action == 'freeze_all' or action == 'unfreeze_all' then
+        local isFreeze = (action == 'freeze_all')
+        ZDM.state.globalFrozen = isFreeze
+        local cnt = 0
+        for _, pid in ipairs(GetPlayers()) do
+            local tid = tonumber(pid)
+            if tid then
+                ZDM.state.frozenPlayers[tostring(tid)] = isFreeze or nil
+                TriggerClientEvent('zd_monitor:clientAction', tid, isFreeze and 'freeze' or 'unfreeze')
+                cnt = cnt + 1
+            end
+        end
+        return replyAction(reqId, true, ('已%s %d 名在线玩家'):format(isFreeze and '冻结' or '解冻', cnt))
+    elseif action == 'mute_all' or action == 'unmute_all' then
+        local mute = (action == 'mute_all')
+        ZDM.state.globalMuted = mute
+        if ZDM.lib and ZDM.lib.notify then
+            for _, pid in ipairs(GetPlayers()) do
+                local tid = tonumber(pid)
+                if tid then
+                    pcall(ZDM.lib.notify, tid, mute and '管理员已开启全服禁言' or '管理员已解除全服禁言', mute and 'warning' or 'success')
+                end
+            end
+        end
+        return replyAction(reqId, true, mute and '已开启全服禁言' or '已解除全服禁言')
+    elseif action == 'delete_all_vehicles' then
+        local cnt = 0
+        if GetAllVehicles then
+            for _, veh in ipairs(GetAllVehicles()) do
+                if veh ~= 0 and DoesEntityExist(veh) then
+                    DeleteEntity(veh)
+                    cnt = cnt + 1
+                end
+            end
+        end
+        return replyAction(reqId, true, ('已清理 %d 辆载具'):format(cnt))
+    elseif action == 'delete_all_peds' then
+        local cnt = 0
+        if GetAllPeds then
+            for _, ped in ipairs(GetAllPeds()) do
+                if ped ~= 0 and DoesEntityExist(ped) and not (IsPedAPlayer and IsPedAPlayer(ped)) then
+                    DeleteEntity(ped)
+                    cnt = cnt + 1
+                end
+            end
+        end
+        return replyAction(reqId, true, ('已清理 %d 个行人 NPC'):format(cnt))
+    elseif action == 'delete_all_objects' then
+        local cnt = 0
+        if GetAllObjects then
+            for _, obj in ipairs(GetAllObjects()) do
+                if obj ~= 0 and DoesEntityExist(obj) then
+                    DeleteEntity(obj)
+                    cnt = cnt + 1
+                end
+            end
+        end
+        return replyAction(reqId, true, ('已清理 %d 个道具物体'):format(cnt))
     end
 
     if not src then
@@ -889,21 +1026,6 @@ function ZDM.actions.handle(reqId, data)
         end
         DropPlayer(src, reason)
         return replyAction(reqId, true, '已踢出该玩家')
-    elseif action == 'tx_event' then
-        local evName = tostring(data and data.event or '')
-        local payload = (type(data and data.payload) == 'table') and data.payload or {}
-        if evName == '' then
-            return replyAction(reqId, false, 'txAdmin 事件名不能为空')
-        end
-        if ZDM.txCompat and ZDM.txCompat.emit then
-            ZDM.txCompat.emit(evName, payload)
-        end
-        return replyAction(reqId, true, 'ok')
-    elseif action == 'set_check_join_policy' then
-        if ZDM.setCheckJoinPolicy then
-            ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
-        end
-        return replyAction(reqId, true, 'ok')
     elseif action == 'mute' or action == 'unmute' then
         if not src then
             return replyAction(reqId, false, '玩家当前不在线')
@@ -914,123 +1036,6 @@ function ZDM.actions.handle(reqId, data)
             ZDM.lib.notify(src, isMute and '管理员已对您开启禁言' or '管理员已解除您的禁言', isMute and 'warning' or 'success')
         end
         return replyAction(reqId, true, isMute and '已禁言该玩家' or '已解除该玩家禁言')
-    elseif action == 'set_chat_adapter' then
-        if ZDM.applyChatAdapterConfig then
-            ZDM.applyChatAdapterConfig(data and data.config)
-        end
-        return replyAction(reqId, true, 'ok')
-    elseif action == 'get_server_action_caps' then
-        local caps = (ZDM.lib and ZDM.lib.menuCapabilities and ZDM.lib.menuCapabilities()) or {}
-        local chatMute = (ZDM.lib and ZDM.lib.isChatMuteSupported and ZDM.lib.isChatMuteSupported()) or false
-        return replyAction(reqId, true, json.encode({
-            weather = caps.weather == true,
-            time = caps.time == true,
-            weather_types = caps.weatherTypes or {},
-            time_info = caps.timeInfo or {},
-            chat_mute = chatMute,
-            global_muted = ZDM.state.globalMuted == true,
-            global_frozen = ZDM.state.globalFrozen == true,
-        }))
-    elseif action == 'announce_all' then
-        local msg = tostring(data and data.message or ''):gsub('^%s+', ''):gsub('%s+$', '')
-        if msg == '' then
-            return replyAction(reqId, false, '公告内容不能为空')
-        end
-        if ZDM.txCompat and ZDM.txCompat.emit then
-            ZDM.txCompat.emit('announcement', {
-                author = tostring(data and data.author or 'ADMIN'),
-                message = msg,
-            })
-        end
-        if ZDM.lib and ZDM.lib.notify then
-            ZDM.lib.notify(-1, '[全服公告] ' .. msg, 'info')
-        end
-        TriggerClientEvent('chat:addMessage', -1, {
-            color = { 56, 189, 248 },
-            multiline = true,
-            args = { '[系统公告]', msg }
-        })
-        return replyAction(reqId, true, '已发送全局公告')
-    elseif action == 'revive_all' then
-        local cnt = 0
-        for _, pid in ipairs(GetPlayers()) do
-            local tid = tonumber(pid)
-            if tid and ZDM.lib and ZDM.lib.reviveOrHealTarget then
-                pcall(ZDM.lib.reviveOrHealTarget, tid)
-                cnt = cnt + 1
-            end
-        end
-        return replyAction(reqId, true, ('已为 %d 名在线玩家执行复活'):format(cnt))
-    elseif action == 'kick_all' then
-        local reason = tostring(data and data.reason or '服务器维护，管理员已踢出所有玩家')
-        if reason == '' then reason = '服务器维护，管理员已踢出所有玩家' end
-        local cnt = 0
-        for _, pid in ipairs(GetPlayers()) do
-            local tid = tonumber(pid)
-            if tid then
-                DropPlayer(tid, reason)
-                cnt = cnt + 1
-            end
-        end
-        return replyAction(reqId, true, ('已踢出 %d 名在线玩家'):format(cnt))
-    elseif action == 'freeze_all' or action == 'unfreeze_all' then
-        local isFreeze = (action == 'freeze_all')
-        ZDM.state.globalFrozen = isFreeze
-        local cnt = 0
-        for _, pid in ipairs(GetPlayers()) do
-            local tid = tonumber(pid)
-            if tid then
-                ZDM.state.frozenPlayers[tostring(tid)] = isFreeze or nil
-                TriggerClientEvent('zd_monitor:clientAction', tid, isFreeze and 'freeze' or 'unfreeze')
-                cnt = cnt + 1
-            end
-        end
-        return replyAction(reqId, true, ('已%s %d 名在线玩家'):format(isFreeze and '冻结' or '解冻', cnt))
-    elseif action == 'mute_all' or action == 'unmute_all' then
-        local mute = (action == 'mute_all')
-        ZDM.state.globalMuted = mute
-        if ZDM.lib and ZDM.lib.notify then
-            for _, pid in ipairs(GetPlayers()) do
-                local tid = tonumber(pid)
-                if tid then
-                    pcall(ZDM.lib.notify, tid, mute and '管理员已开启全服禁言' or '管理员已解除全服禁言', mute and 'warning' or 'success')
-                end
-            end
-        end
-        return replyAction(reqId, true, mute and '已开启全服禁言' or '已解除全服禁言')
-    elseif action == 'delete_all_vehicles' then
-        local cnt = 0
-        if GetAllVehicles then
-            for _, veh in ipairs(GetAllVehicles()) do
-                if veh ~= 0 and DoesEntityExist(veh) then
-                    DeleteEntity(veh)
-                    cnt = cnt + 1
-                end
-            end
-        end
-        return replyAction(reqId, true, ('已清理 %d 辆载具'):format(cnt))
-    elseif action == 'delete_all_peds' then
-        local cnt = 0
-        if GetAllPeds then
-            for _, ped in ipairs(GetAllPeds()) do
-                if ped ~= 0 and DoesEntityExist(ped) and not (IsPedAPlayer and IsPedAPlayer(ped)) then
-                    DeleteEntity(ped)
-                    cnt = cnt + 1
-                end
-            end
-        end
-        return replyAction(reqId, true, ('已清理 %d 个行人 NPC'):format(cnt))
-    elseif action == 'delete_all_objects' then
-        local cnt = 0
-        if GetAllObjects then
-            for _, obj in ipairs(GetAllObjects()) do
-                if obj ~= 0 and DoesEntityExist(obj) then
-                    DeleteEntity(obj)
-                    cnt = cnt + 1
-                end
-            end
-        end
-        return replyAction(reqId, true, ('已清理 %d 个道具物体'):format(cnt))
     end
 
     -- 交给其它资源通过 exports.zd_monitor:RegisterAction 注册的处理器
