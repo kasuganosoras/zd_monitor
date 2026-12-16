@@ -818,6 +818,21 @@ function ZDM.actions.handle(reqId, data)
             })
         end
         return replyAction(reqId, true, '已发送游戏内通知')
+    elseif action == 'warn' then
+        local reason = tostring(data.reason or '请遵守服务器规则')
+        local author = tostring(data.author or 'ADMIN')
+        if src then
+            TriggerClientEvent('zd:client:warn', src, author, reason)
+            if ZDM.txCompat and ZDM.txCompat.emit then
+                ZDM.txCompat.emit('playerWarned', {
+                    target = src,
+                    author = author,
+                    reason = reason,
+                    actionId = tostring(data.action_id or ('ZD-WARN-' .. tostring(os.time()))),
+                })
+            end
+        end
+        return replyAction(reqId, true, '已向玩家发送警告')
     elseif action == 'kick' then
         local reason = tostring(data.reason or '您已被管理员踢出服务器')
         if ZDM.txCompat and ZDM.txCompat.emit and src then

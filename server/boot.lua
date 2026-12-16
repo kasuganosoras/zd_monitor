@@ -611,14 +611,41 @@ end)
 AddEventHandler('playerConnecting', function(name, setKickReason, deferrals)
     local src = source
     local license = GetPlayerIdentifierByType(src, 'license') or ''
+    local discord = GetPlayerIdentifierByType(src, 'discord') or ''
+    local identifiers = {}
+    if GetPlayerIdentifiers then
+        for _, v in ipairs(GetPlayerIdentifiers(src)) do
+            if type(v) == 'string' and v ~= '' then
+                identifiers[#identifiers + 1] = v
+            end
+        end
+    end
+    local hwids = {}
+    if GetNumPlayerTokens and GetPlayerToken then
+        local numTokens = GetNumPlayerTokens(src) or 0
+        for i = 0, numTokens - 1 do
+            local tok = GetPlayerToken(src, i)
+            if type(tok) == 'string' and tok ~= '' then
+                hwids[#hwids + 1] = tok
+            end
+        end
+    end
+
     deferrals.defer()
     Wait(0)
     deferrals.update('[ZDAdmin] 正在校验账号与服务器白名单状态...')
 
     local done = false
+    local failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true'
+    local timeoutMs = GetConvarInt('zd_check_join_timeout_ms', 5000)
+    if timeoutMs < 1000 then timeoutMs = 1000 end
+
     postIntercom('/check-join', {
         name = name or 'Unknown',
-        license = license
+        license = license,
+        discord = discord,
+        identifiers = identifiers,
+        hwids = hwids
     }, function(code, body)
         if done then return end
         done = true
@@ -628,14 +655,42 @@ AddEventHandler('playerConnecting', function(name, setKickReason, deferrals)
                 deferrals.done(data.reason or '[ZDAdmin] 您暂时无法加入此服务器')
                 return
             end
+            deferrals.done()
+            return
         end
-        deferrals.done()
+        local errMsg = string.format('/check-join 请求失败 (HTTP %s)', tostring(code))
+        print('[ZDAdmin] ^3' .. errMsg .. (failClosed and '，按 fail-closed 拒绝入服^0' or '，按 fail-open 放行^0'))
+        postIntercom('/server-logs', {
+            type = 'checkJoinFailure',
+            source_id = src,
+            source_name = name or 'Unknown',
+            identifier = license,
+            message = errMsg .. (failClosed and '（已拒绝入服）' or '（已放行）')
+        })
+        if failClosed then
+            deferrals.done('[ZDAdmin] 无法连接管理面板进行入服校验，请稍后再试。')
+        else
+            deferrals.done()
+        end
     end)
 
-    SetTimeout(5000, function()
+    SetTimeout(timeoutMs, function()
         if not done then
             done = true
-            deferrals.done()
+            local errMsg = string.format('/check-join 校验超时 (%dms)', timeoutMs)
+            print('[ZDAdmin] ^3' .. errMsg .. (failClosed and '，按 fail-closed 拒绝入服^0' or '，按 fail-open 放行^0'))
+            postIntercom('/server-logs', {
+                type = 'checkJoinFailure',
+                source_id = src,
+                source_name = name or 'Unknown',
+                identifier = license,
+                message = errMsg .. (failClosed and '（已拒绝入服）' or '（已放行）')
+            })
+            if failClosed then
+                deferrals.done('[ZDAdmin] 入服校验超时，请稍后再试。')
+            else
+                deferrals.done()
+            end
         end
     end)
 end)
