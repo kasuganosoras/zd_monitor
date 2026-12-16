@@ -905,7 +905,6 @@ function ZDM.actions.handle(reqId, data)
         end
         return replyAction(reqId, true, 'ok')
     elseif action == 'mute' or action == 'unmute' then
-        local src = resolveOnlineSource(data)
         if not src then
             return replyAction(reqId, false, '玩家当前不在线')
         end
@@ -991,7 +990,12 @@ function ZDM.actions.handle(reqId, data)
         local mute = (action == 'mute_all')
         ZDM.state.globalMuted = mute
         if ZDM.lib and ZDM.lib.notify then
-            ZDM.lib.notify(-1, mute and '管理员已开启全服禁言' or '管理员已解除全服禁言', mute and 'warning' or 'success')
+            for _, pid in ipairs(GetPlayers()) do
+                local tid = tonumber(pid)
+                if tid then
+                    pcall(ZDM.lib.notify, tid, mute and '管理员已开启全服禁言' or '管理员已解除全服禁言', mute and 'warning' or 'success')
+                end
+            end
         end
         return replyAction(reqId, true, mute and '已开启全服禁言' or '已解除全服禁言')
     elseif action == 'delete_all_vehicles' then
