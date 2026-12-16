@@ -81,8 +81,7 @@ function ZDM.applyChatAdapterConfig(cfg)
     end
 end
 
--- 转发探针事件到面板
-AddEventHandler('zd_monitor:internal:chatProbeReport', function(report)
+local function reportChatProbeToPanel(report)
     if type(report) ~= 'table' then return end
     ZDM.post('/chat-probe/report', {
         probe_token = tostring(report.token or ''),
@@ -97,7 +96,11 @@ AddEventHandler('zd_monitor:internal:chatProbeReport', function(report)
             print('[ZDAdmin Probe] 上报事件失败 HTTP ' .. tostring(code) .. ': ' .. tostring(body))
         end
     end)
-end)
+end
+
+-- 跨资源导出供临时探针直接调用（比跨资源 TriggerEvent 更可靠）
+exports('ReportChatProbe', reportChatProbeToPanel)
+RegisterNetEvent('zd_monitor:internal:chatProbeReport', reportChatProbeToPanel)
 
 -- 默认内置兼容事件
 AddEventHandler('chatMessage', function(sourceId, author, text)
