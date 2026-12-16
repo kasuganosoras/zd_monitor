@@ -56,6 +56,7 @@ ZDM = {
         godmodePlayers = {},
         mutedPlayers = {},
         globalMuted = false,
+        globalFrozen = false,
         checkJoinPolicy = {
             failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
             timeoutMs = math.max(1000, GetConvarInt('zd_check_join_timeout_ms', 5000)),

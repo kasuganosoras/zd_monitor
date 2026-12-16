@@ -930,6 +930,7 @@ function ZDM.actions.handle(reqId, data)
             time_info = caps.timeInfo or {},
             chat_mute = chatMute,
             global_muted = ZDM.state.globalMuted == true,
+            global_frozen = ZDM.state.globalFrozen == true,
         }))
     elseif action == 'announce_all' then
         local msg = tostring(data and data.message or ''):gsub('^%s+', ''):gsub('%s+$', '')
@@ -975,6 +976,7 @@ function ZDM.actions.handle(reqId, data)
         return replyAction(reqId, true, ('已踢出 %d 名在线玩家'):format(cnt))
     elseif action == 'freeze_all' or action == 'unfreeze_all' then
         local isFreeze = (action == 'freeze_all')
+        ZDM.state.globalFrozen = isFreeze
         local cnt = 0
         for _, pid in ipairs(GetPlayers()) do
             local tid = tonumber(pid)
