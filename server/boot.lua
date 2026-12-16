@@ -252,6 +252,7 @@ local function collectPlayers()
         local lic = GetPlayerIdentifierByType(id, 'license') or ''
         local ident = lic
         local displayName = GetPlayerName(id) or ('ID ' .. pid)
+        local qbp = nil
         if esx and esx.GetPlayerFromId then
             local ok, xp = pcall(esx.GetPlayerFromId, id)
             if ok and xp then
@@ -266,7 +267,7 @@ local function collectPlayers()
                 end
             end
         else
-            local qbp = getQBPlayer(id)
+            qbp = getQBPlayer(id)
             if qbp and qbp.PlayerData then
                 local pd = qbp.PlayerData
                 if pd.citizenid and pd.citizenid ~= '' then
@@ -290,6 +291,57 @@ local function collectPlayers()
         end
         local hp = ped ~= 0 and GetEntityHealth(ped) or 0
         local maxHp = ped ~= 0 and GetEntityMaxHealth(ped) or 200
+        local armour = ped ~= 0 and GetPedArmour and (GetPedArmour(ped) or 0) or 0
+        local heading = ped ~= 0 and GetEntityHeading and math.floor((GetEntityHeading(ped) or 0) + 0.5) or 0
+        local invincible = GetPlayerInvincible and (GetPlayerInvincible(id) == true) or false
+        local routingBucket = GetPlayerRoutingBucket and (GetPlayerRoutingBucket(id) or 0) or 0
+        local statuses = nil
+        if qbp and type(qbp.PlayerData) == 'table' and type(qbp.PlayerData.metadata) == 'table' then
+            local md = qbp.PlayerData.metadata
+            statuses = {
+                hunger = math.floor((tonumber(md.hunger) or 100) + 0.5),
+                thirst = math.floor((tonumber(md.thirst) or 100) + 0.5),
+                stress = math.floor((tonumber(md.stress) or 0) + 0.5)
+            }
+        elseif Player then
+            local okSt, st = pcall(function() return Player(id) and Player(id).state end)
+            if okSt and st and (st.hunger ~= nil or st.thirst ~= nil or st.stress ~= nil) then
+                statuses = {
+                    hunger = math.floor((tonumber(st.hunger) or 100) + 0.5),
+                    thirst = math.floor((tonumber(st.thirst) or 100) + 0.5),
+                    stress = math.floor((tonumber(st.stress) or 0) + 0.5)
+                }
+            end
+        end
+        local vehHash = 0
+        local plate = ''
+        local speed = 0
+        local vehEngineHp = 0
+        local vehBodyHp = 0
+        local vehHp = 0
+        if veh ~= 0 then
+            vehHash = GetEntityModel and (GetEntityModel(veh) or 0) or 0
+            if GetVehicleNumberPlateText then
+                plate = tostring(GetVehicleNumberPlateText(veh) or ''):gsub('^%s+', ''):gsub('%s+$', '')
+            end
+            if GetEntitySpeed then
+                speed = math.floor(((GetEntitySpeed(veh) or 0) * 3.6) + 0.5)
+            elseif GetEntityVelocity then
+                local vel = GetEntityVelocity(veh)
+                if vel then
+                    speed = math.floor((math.sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z) * 3.6) + 0.5)
+                end
+            end
+            if GetVehicleEngineHealth then
+                vehEngineHp = math.floor((tonumber(GetVehicleEngineHealth(veh)) or 0) + 0.5)
+            end
+            if GetVehicleBodyHealth then
+                vehBodyHp = math.floor((tonumber(GetVehicleBodyHealth(veh)) or 0) + 0.5)
+            end
+            if GetEntityHealth then
+                vehHp = math.floor((tonumber(GetEntityHealth(veh)) or 0) + 0.5)
+            end
+        end
         local idents = {}
         local hasIpIdent = false
         if GetPlayerIdentifiers then
@@ -329,13 +381,24 @@ local function collectPlayers()
             identifiers = idents,
             tokens = tokens,
             ping = GetPlayerPing(id),
+            routing_bucket = routingBucket,
+            invincible = invincible,
             inVehicle = veh ~= 0,
             in_vehicle = veh ~= 0,
+            plate = plate,
+            speed = speed,
+            vehicle_hash = vehHash,
+            vehicle_engine_health = vehEngineHp,
+            vehicle_body_health = vehBodyHp,
+            vehicle_health = vehHp,
             health = hp,
             max_health = maxHp,
+            armour = armour,
+            statuses = statuses,
             x = coords.x,
             y = coords.y,
             z = coords.z,
+            heading = heading,
             coords = { x = coords.x, y = coords.y, z = coords.z }
         }
     end
