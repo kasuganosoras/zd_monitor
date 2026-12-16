@@ -3,7 +3,7 @@ game 'gta5'
 
 author 'ZDAdmin'
 description 'ZDAdmin Built-in System Monitor & Quick Admin Menu'
-version '1.0.71'
+version '1.0.72'
 
 ui_page 'nui/index.html'
 

@@ -156,13 +156,17 @@ RegisterNetEvent('zerodream_chats:sendChat', function(text)
 end)
 
 -- zd_monitor 通常通过 +ensure 在 server.cfg 之后启动，若聊天插件已先启动，
--- 需重启一次聊天插件使 zd_monitor 的 CancelEvent() 处理器排在最前面
+-- 通知管理端通过控制台重启一次聊天插件，使 zd_monitor 的 CancelEvent() 处理器排在最前面（避免资源无 restart ACE 权限）
 CreateThread(function()
-    Wait(500)
+    Wait(800)
+    local started = {}
     for _, res in ipairs({ 'zerodream_chats', 'ice_chatV2', 'ice_chat' }) do
         if GetResourceState(res) == 'started' then
-            ExecuteCommand('restart ' .. res)
+            started[#started + 1] = res
         end
+    end
+    if #started > 0 then
+        ZDM.post('/chat/ensure-order', { resources = started })
     end
 end)
 
