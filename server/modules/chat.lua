@@ -148,6 +148,24 @@ RegisterNetEvent('ice_chat:sendMessage', function(text)
     emitInGameChat(src, GetPlayerName(src), text)
 end)
 
+RegisterNetEvent('zerodream_chats:sendChat', function(text)
+    local src = tonumber(source) or 0
+    if src <= 0 then return end
+    if checkGlobalMuted(src) then return end
+    emitInGameChat(src, GetPlayerName(src), text)
+end)
+
+-- zd_monitor 通常通过 +ensure 在 server.cfg 之后启动，若聊天插件已先启动，
+-- 需重启一次聊天插件使 zd_monitor 的 CancelEvent() 处理器排在最前面
+CreateThread(function()
+    Wait(500)
+    for _, res in ipairs({ 'zerodream_chats', 'ice_chatV2', 'ice_chat' }) do
+        if GetResourceState(res) == 'started' then
+            ExecuteCommand('restart ' .. res)
+        end
+    end
+end)
+
 -- 启动时从面板拉取已保存的聊天适配器配置
 CreateThread(function()
     Wait(1200)
