@@ -178,49 +178,53 @@
         </div>
 
         <!-- 2. 工单详情 -->
-        <div id="tk-view-detail" class="tk-pane hidden">
+        <div id="tk-view-detail" class="tk-pane tk-detail-pane hidden">
           <div class="tk-detail-top">
             <button id="tk-detail-back" class="tk-btn-ghost" type="button">‹ 返回列表</button>
+            <strong id="tk-detail-title" class="tk-detail-head-title"></strong>
             <span id="tk-detail-no" class="tk-no"></span>
             <span id="tk-detail-status" class="tk-status-badge"></span>
           </div>
 
-          <!-- 流程进度条 -->
-          <div id="tk-progress" class="tk-progress"></div>
+          <div class="tk-detail-grid">
+            <!-- 左侧 4 栏：工单信息、进度与流程 -->
+            <div class="tk-detail-left">
+              <div class="tk-detail-meta">
+                <div class="tk-meta-row" style="margin-top:0;">
+                  <span>类型：<b id="tk-detail-cat"></b></span>
+                  <span>负责人：<b id="tk-detail-assignee">待受理</b></span>
+                </div>
+                <div id="tk-detail-resolution-wrap" class="tk-resolution hidden">
+                  <div class="tk-resolution-title">处理结果</div>
+                  <div id="tk-detail-resolution"></div>
+                </div>
+              </div>
 
-          <div class="tk-detail-meta">
-            <div><span class="tk-label">标题：</span><strong id="tk-detail-title"></strong></div>
-            <div class="tk-meta-row">
-              <span>类型：<b id="tk-detail-cat"></b></span>
-              <span>负责人：<b id="tk-detail-assignee">待受理</b></span>
+              <div class="tk-section-title" style="margin:2px 0 0;">处理进度</div>
+              <div id="tk-progress" class="tk-progress"></div>
+
+              <div class="tk-section-title" style="margin:2px 0 0;">处理流程记录</div>
+              <div id="tk-detail-timeline" class="tk-timeline"></div>
             </div>
-            <div id="tk-detail-resolution-wrap" class="tk-resolution hidden">
-              <div class="tk-resolution-title">处理结果</div>
-              <div id="tk-detail-resolution"></div>
-            </div>
-          </div>
 
-          <div class="tk-section-title">问题描述与截图</div>
-          <div id="tk-detail-content" class="tk-content-box"></div>
-          <div id="tk-detail-shots" class="tk-shots"></div>
+            <!-- 右侧 8 栏：沟通附言（问题描述与截图作为第一条） -->
+            <div class="tk-detail-right">
+              <div class="tk-section-title" style="margin:0 0 8px;">沟通附言</div>
+              <div id="tk-detail-messages" class="tk-messages"></div>
 
-          <div class="tk-section-title">处理流程记录</div>
-          <div id="tk-detail-timeline" class="tk-timeline"></div>
-
-          <div class="tk-section-title">沟通附言</div>
-          <div id="tk-detail-messages" class="tk-messages"></div>
-
-          <div id="tk-reply-box" class="tk-reply-box">
-            <textarea id="tk-reply-input" class="tk-textarea" rows="2" placeholder="输入补充说明，支持直接 Ctrl+V 粘贴剪贴板截图..."></textarea>
-            <div id="tk-reply-shots" class="tk-shots"></div>
-            <div class="tk-reply-actions">
-              <button id="tk-reply-capture" class="tk-btn-ghost" type="button">截取游戏画面</button>
-              <label class="tk-btn-ghost tk-upload-lbl">
-                选择图片
-                <input id="tk-reply-file" type="file" accept="image/*" multiple class="hidden" />
-              </label>
-              <span id="tk-reply-tip" class="tk-tip">支持直接截取画面、Ctrl+V 粘贴或选择图片（最多 4 张）</span>
-              <button id="tk-reply-send" class="tk-btn-primary" type="button">发送附言</button>
+              <div id="tk-reply-box" class="tk-reply-box">
+                <textarea id="tk-reply-input" class="tk-textarea" rows="2" placeholder="输入补充说明，支持直接 Ctrl+V 粘贴剪贴板截图..."></textarea>
+                <div id="tk-reply-shots" class="tk-shots"></div>
+                <div class="tk-reply-actions">
+                  <button id="tk-reply-capture" class="tk-btn-ghost" type="button">截取游戏画面</button>
+                  <label class="tk-btn-ghost tk-upload-lbl">
+                    选择图片
+                    <input id="tk-reply-file" type="file" accept="image/*" multiple class="hidden" />
+                  </label>
+                  <span id="tk-reply-tip" class="tk-tip">支持直接截取画面、Ctrl+V 粘贴或选择图片（最多 4 张）</span>
+                  <button id="tk-reply-send" class="tk-btn-primary" type="button">发送附言</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

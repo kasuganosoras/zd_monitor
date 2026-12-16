@@ -2251,8 +2251,6 @@ document.addEventListener('keydown', (e) => {
   const detailAssignee = document.getElementById('tk-detail-assignee');
   const detailResWrap = document.getElementById('tk-detail-resolution-wrap');
   const detailRes = document.getElementById('tk-detail-resolution');
-  const detailContent = document.getElementById('tk-detail-content');
-  const detailShots = document.getElementById('tk-detail-shots');
   const detailTimeline = document.getElementById('tk-detail-timeline');
   const detailMessages = document.getElementById('tk-detail-messages');
   const replyBox = document.getElementById('tk-reply-box');
@@ -2548,43 +2546,46 @@ document.addEventListener('keydown', (e) => {
       detailResWrap.classList.add('hidden');
     }
 
-    detailContent.textContent = t.content || '';
-    renderShotThumbnails(detailShots, t.screenshots || [], null);
-
     const tls = data.timelines || [];
     detailTimeline.innerHTML = tls
       .map((tl) => `<div class="tk-tl-row"><span>${escapeHtml(tl.detail)}</span><span class="tk-tl-time">${new Date(tl.created_at).toLocaleString('zh-CN', { hour12: false })}</span></div>`)
       .join('') || '<div class="tk-hint" style="padding:4px 0;">暂无流程记录</div>';
 
-    const msgs = data.messages || [];
+    // 将工单初始问题描述与截图作为第一条沟通附言展示
+    const allMsgs = [
+      {
+        sender_type: 'player',
+        sender_name: t.player_name || '我',
+        content: t.content || '',
+        attachments: t.screenshots || [],
+        created_at: t.created_at
+      },
+      ...(data.messages || [])
+    ];
     detailMessages.innerHTML = '';
-    if (!msgs.length) {
-      detailMessages.innerHTML = '<div class="tk-hint" style="text-align:center;padding:12px 0;">暂无往来附言，如有补充可在下方发送</div>';
-    } else {
-      for (const m of msgs) {
-        const isAdmin = m.sender_type === 'admin';
-        const row = document.createElement('div');
-        row.className = 'tk-msg-row ' + (isAdmin ? 'admin' : 'player');
-        const timeStr = new Date(m.created_at).toLocaleString('zh-CN', { hour12: false });
-        row.innerHTML = `
-          <div class="tk-msg-meta">
-            <span class="tk-msg-role">${isAdmin ? '管理员' : '我'}</span>
-            <span>${escapeHtml(m.sender_name)}</span>
-            <span>·</span>
-            <span>${timeStr}</span>
-          </div>
-          <div class="tk-msg-bubble">${escapeHtml(m.content || (m.attachments?.length ? '[图片]' : ''))}</div>
-        `;
-        if (m.attachments && m.attachments.length) {
-          const shotsDiv = document.createElement('div');
-          shotsDiv.className = 'tk-shots';
-          renderShotThumbnails(shotsDiv, m.attachments, null);
-          row.querySelector('.tk-msg-bubble').appendChild(shotsDiv);
-        }
-        detailMessages.appendChild(row);
+    for (const m of allMsgs) {
+      const isAdmin = m.sender_type === 'admin';
+      const row = document.createElement('div');
+      row.className = 'tk-msg-row ' + (isAdmin ? 'admin' : 'player');
+      const timeStr = new Date(m.created_at).toLocaleString('zh-CN', { hour12: false });
+      row.innerHTML = `
+        <div class="tk-msg-meta">
+          <span class="tk-msg-role">${isAdmin ? '管理员' : '我'}</span>
+          <span>${escapeHtml(m.sender_name)}</span>
+          <span>·</span>
+          <span>${timeStr}</span>
+        </div>
+        <div class="tk-msg-bubble">${escapeHtml(m.content || (m.attachments?.length ? '[图片]' : ''))}</div>
+      `;
+      if (m.attachments && m.attachments.length) {
+        const shotsDiv = document.createElement('div');
+        shotsDiv.className = 'tk-shots';
+        renderShotThumbnails(shotsDiv, m.attachments, null);
+        row.querySelector('.tk-msg-bubble').appendChild(shotsDiv);
       }
-      detailMessages.scrollTop = detailMessages.scrollHeight;
+      detailMessages.appendChild(row);
     }
+    detailMessages.scrollTop = detailMessages.scrollHeight;
 
     replyBox.classList.toggle('hidden', t.status === 'closed');
     switchView('detail');
