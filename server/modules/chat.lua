@@ -76,7 +76,7 @@ local function checkGlobalMuted(src)
 end
 
 function ZDM.lib.isChatMuteSupported()
-    for _, res in ipairs({ 'chat', 'ice_chat', 'ice_chatV2', 'zerodream_chats', 'esx_chat_theme' }) do
+    for _, res in ipairs({ 'chat', 'ice_chat', 'ice_chatV2', 'zerodream_chats', 'zerodream_chat', 'esx_chat_theme' }) do
         if GetResourceState(res) == 'started' then
             return true
         end
