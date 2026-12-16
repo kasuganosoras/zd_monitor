@@ -255,6 +255,99 @@ ZDM.fw.getCore = getCore
 -- 在线数据采集
 --------------------------------------------------------------------------------
 
+local function normStatusPct(val)
+    local n = tonumber(val)
+    if not n then return nil end
+    if n > 100 then
+        n = n / 10000.0
+    end
+    if n < 0 then n = 0 elseif n > 100 then n = 100 end
+    return math.floor(n + 0.5)
+end
+
+local function readPlayerStatuses(id, xp, qbp)
+    if qbp and type(qbp.PlayerData) == 'table' and type(qbp.PlayerData.metadata) == 'table' then
+        local md = qbp.PlayerData.metadata
+        if md.hunger ~= nil or md.thirst ~= nil or md.stress ~= nil then
+            return {
+                hunger = normStatusPct(md.hunger),
+                thirst = normStatusPct(md.thirst),
+                stress = normStatusPct(md.stress) or 0
+            }
+        end
+    end
+
+    if GetResourceState and GetResourceState('esx_status') == 'started' then
+        local hunger, thirst, stress = nil, nil, nil
+        pcall(function()
+            TriggerEvent('esx_status:getStatus', id, 'hunger', function(s)
+                if s then
+                    if type(s.getPercent) == 'function' then
+                        hunger = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        hunger = normStatusPct(s.val)
+                    end
+                end
+            end)
+            TriggerEvent('esx_status:getStatus', id, 'thirst', function(s)
+                if s then
+                    if type(s.getPercent) == 'function' then
+                        thirst = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        thirst = normStatusPct(s.val)
+                    end
+                end
+            end)
+            TriggerEvent('esx_status:getStatus', id, 'stress', function(s)
+                if s then
+                    if type(s.getPercent) == 'function' then
+                        stress = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        stress = normStatusPct(s.val)
+                    end
+                end
+            end)
+        end)
+        if hunger ~= nil or thirst ~= nil or stress ~= nil then
+            return {
+                hunger = hunger,
+                thirst = thirst,
+                stress = stress or 0
+            }
+        end
+    end
+
+    if xp and type(xp.get) == 'function' then
+        local okList, stList = pcall(xp.get, 'status')
+        if okList and type(stList) == 'table' then
+            local hunger, thirst, stress = nil, nil, nil
+            for _, item in ipairs(stList) do
+                if type(item) == 'table' then
+                    local pct = item.percent ~= nil and normStatusPct(item.percent) or normStatusPct(item.val)
+                    if item.name == 'hunger' then hunger = pct
+                    elseif item.name == 'thirst' then thirst = pct
+                    elseif item.name == 'stress' then stress = pct end
+                end
+            end
+            if hunger ~= nil or thirst ~= nil or stress ~= nil then
+                return { hunger = hunger, thirst = thirst, stress = stress or 0 }
+            end
+        end
+    end
+
+    if Player then
+        local okSt, st = pcall(function() return Player(id) and Player(id).state end)
+        if okSt and st and (st.hunger ~= nil or st.thirst ~= nil or st.stress ~= nil) then
+            return {
+                hunger = normStatusPct(st.hunger),
+                thirst = normStatusPct(st.thirst),
+                stress = normStatusPct(st.stress) or 0
+            }
+        end
+    end
+    return nil
+end
+
 local function collectPlayers()
     local list = {}
     local esx = getESX()
@@ -267,10 +360,12 @@ local function collectPlayers()
         local lic = GetPlayerIdentifierByType(id, 'license') or ''
         local ident = lic
         local displayName = GetPlayerName(id) or ('ID ' .. pid)
+        local xp = nil
         local qbp = nil
         if esx and esx.GetPlayerFromId then
-            local ok, xp = pcall(esx.GetPlayerFromId, id)
-            if ok and xp then
+            local ok, resX = pcall(esx.GetPlayerFromId, id)
+            if ok and resX then
+                xp = resX
                 if xp.identifier and xp.identifier ~= '' then
                     ident = tostring(xp.identifier)
                 end
@@ -310,24 +405,7 @@ local function collectPlayers()
         local heading = ped ~= 0 and GetEntityHeading and math.floor((GetEntityHeading(ped) or 0) + 0.5) or 0
         local invincible = GetPlayerInvincible and (GetPlayerInvincible(id) == true) or false
         local routingBucket = GetPlayerRoutingBucket and (GetPlayerRoutingBucket(id) or 0) or 0
-        local statuses = nil
-        if qbp and type(qbp.PlayerData) == 'table' and type(qbp.PlayerData.metadata) == 'table' then
-            local md = qbp.PlayerData.metadata
-            statuses = {
-                hunger = math.floor((tonumber(md.hunger) or 100) + 0.5),
-                thirst = math.floor((tonumber(md.thirst) or 100) + 0.5),
-                stress = math.floor((tonumber(md.stress) or 0) + 0.5)
-            }
-        elseif Player then
-            local okSt, st = pcall(function() return Player(id) and Player(id).state end)
-            if okSt and st and (st.hunger ~= nil or st.thirst ~= nil or st.stress ~= nil) then
-                statuses = {
-                    hunger = math.floor((tonumber(st.hunger) or 100) + 0.5),
-                    thirst = math.floor((tonumber(st.thirst) or 100) + 0.5),
-                    stress = math.floor((tonumber(st.stress) or 0) + 0.5)
-                }
-            end
-        end
+        local statuses = readPlayerStatuses(id, xp, qbp)
         local vehHash = 0
         local plate = ''
         local speed = 0
