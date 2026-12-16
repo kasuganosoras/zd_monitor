@@ -292,7 +292,8 @@ RegisterNetEvent('zd:server:selfHeal', function()
         if not allowed then return end
         ZDM.lib.reviveOrHealTarget(src)
         if ZDM.txCompat and ZDM.txCompat.emit then
-            ZDM.txCompat.emit('playerHealed', { id = src })
+            local adminName = GetPlayerName(src) or 'Admin'
+            ZDM.txCompat.emit('playerHealed', { target = src, author = adminName })
             ZDM.txCompat.emit('healedPlayer', { id = src })
         end
     end)
@@ -341,7 +342,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 ZDM.lib.reviveOrHealTarget(tonumber(pid))
             end
             if ZDM.txCompat and ZDM.txCompat.emit then
-                ZDM.txCompat.emit('playerHealed', { id = -1 })
+                ZDM.txCompat.emit('playerHealed', { target = -1, author = adminName })
                 ZDM.txCompat.emit('healedPlayer', { id = -1 })
             end
             TriggerClientEvent('zd:client:notify', src, '已治疗并复活全服在线玩家')
@@ -417,7 +418,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
         elseif action == 'heal' then
             ZDM.lib.reviveOrHealTarget(tid)
             if ZDM.txCompat and ZDM.txCompat.emit then
-                ZDM.txCompat.emit('playerHealed', { id = tid })
+                ZDM.txCompat.emit('playerHealed', { target = tid, author = adminName })
                 ZDM.txCompat.emit('healedPlayer', { id = tid })
             end
             TriggerClientEvent('zd:client:notify', src, '已治疗/复活目标玩家')

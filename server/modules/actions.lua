@@ -746,7 +746,8 @@ function ZDM.actions.handle(reqId, data)
         reviveOrHealTarget(src)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         if ZDM.txCompat and ZDM.txCompat.emit and src then
-            ZDM.txCompat.emit('playerHealed', { id = src })
+            local author = tostring(data and data.author or 'ADMIN')
+            ZDM.txCompat.emit('playerHealed', { target = src, author = author })
             ZDM.txCompat.emit('healedPlayer', { id = src })
         end
         return replyAction(reqId, true, '已执行复活指令')
@@ -754,7 +755,8 @@ function ZDM.actions.handle(reqId, data)
         reviveOrHealTarget(src)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         if ZDM.txCompat and ZDM.txCompat.emit and src then
-            ZDM.txCompat.emit('playerHealed', { id = src })
+            local author = tostring(data and data.author or 'ADMIN')
+            ZDM.txCompat.emit('playerHealed', { target = src, author = author })
             ZDM.txCompat.emit('healedPlayer', { id = src })
         end
         return replyAction(reqId, true, '已执行治疗/复活指令')
