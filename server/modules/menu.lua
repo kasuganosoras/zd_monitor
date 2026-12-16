@@ -489,6 +489,9 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 if ZDM.txCompat and ZDM.txCompat.emit then
                     ZDM.txCompat.emit('playerWarned', {
                         target = tid,
+                        targetNetId = tid,
+                        targetIds = (GetPlayerIdentifiers and GetPlayerIdentifiers(tid)) or {},
+                        targetName = targetName,
                         author = adminName,
                         reason = reason,
                         actionId = 'ZD-WARN-' .. tostring(os.time())
@@ -510,14 +513,16 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                     TriggerClientEvent('zd:client:notify', src, '^1踢出记录保存失败 (HTTP ' .. tostring(code) .. ')，已取消执行')
                     return
                 end
+                local dropMsg = '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 踢出: ' .. reason
                 if ZDM.txCompat and ZDM.txCompat.emit then
                     ZDM.txCompat.emit('playerKicked', {
                         target = tid,
                         author = adminName,
-                        reason = reason
+                        reason = reason,
+                        dropMessage = dropMsg
                     })
                 end
-                DropPlayer(tid, '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 踢出: ' .. reason)
+                DropPlayer(tid, dropMsg)
             end)
         elseif action == 'ban' or action == 'tempban' then
             local license = GetPlayerIdentifierByType(tid, 'license') or ''

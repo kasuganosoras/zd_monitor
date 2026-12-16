@@ -824,8 +824,13 @@ function ZDM.actions.handle(reqId, data)
         if src then
             TriggerClientEvent('zd:client:warn', src, author, reason)
             if ZDM.txCompat and ZDM.txCompat.emit then
+                local targetIds = (type(data.target_ids) == 'table' and data.target_ids) or (GetPlayerIdentifiers and GetPlayerIdentifiers(src)) or {}
+                local targetName = tostring(data.player_name or (GetPlayerName and GetPlayerName(src)) or '')
                 ZDM.txCompat.emit('playerWarned', {
                     target = src,
+                    targetNetId = src,
+                    targetIds = targetIds,
+                    targetName = targetName,
                     author = author,
                     reason = reason,
                     actionId = tostring(data.action_id or ('ZD-WARN-' .. tostring(os.time()))),
