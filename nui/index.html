@@ -230,45 +230,52 @@
         </div>
 
         <!-- 3. 提交新工单 -->
-        <div id="tk-view-new" class="tk-pane hidden">
-          <div class="tk-form">
-            <div class="tk-form-row">
-              <div class="tk-field" style="flex:2">
-                <label>工单标题</label>
-                <input id="tk-new-title" class="tk-input" maxlength="100" placeholder="简明描述遇到的问题，例如：车辆无法取出 / 举报玩家..." />
-              </div>
-              <div class="tk-field" style="flex:1">
-                <label>工单类型</label>
-                <select id="tk-new-category" class="tk-input">
-                  <option value="bug">Bug 反馈</option>
-                  <option value="player_report">玩家举报</option>
-                  <option value="appeal">封禁/处罚申诉</option>
-                  <option value="stuck">卡住/异常求助</option>
-                  <option value="refund">物品/资产异常</option>
-                  <option value="other">其它咨询</option>
-                </select>
-              </div>
-            </div>
-            <div class="tk-field">
-              <label>详细说明</label>
-              <textarea id="tk-new-content" class="tk-textarea" rows="4" placeholder="请尽可能详细说明经过与时间点（支持 Ctrl+V 从剪贴板粘贴截图，提交时会自动附带环境诊断信息协助管理员排查）"></textarea>
-            </div>
-            <div class="tk-field">
-              <div class="tk-shot-head">
-                <label>游戏截图（自动截取 / 剪贴板粘贴，最多 4 张）</label>
-                <div class="tk-shot-btns">
-                  <button id="tk-recapture-btn" class="tk-btn-ghost" type="button">重新截取游戏画面</button>
-                  <label class="tk-btn-ghost tk-upload-lbl">
-                    上传图片
-                    <input id="tk-new-file" type="file" accept="image/*" multiple class="hidden" />
-                  </label>
+        <div id="tk-view-new" class="tk-pane tk-new-pane hidden">
+          <div class="tk-new-grid">
+            <div class="tk-new-left">
+              <div class="tk-form-row">
+                <div class="tk-field" style="flex:2">
+                  <label>工单标题</label>
+                  <input id="tk-new-title" class="tk-input" maxlength="100" placeholder="简明描述遇到的问题，例如：车辆无法取出 / 举报玩家..." />
+                </div>
+                <div class="tk-field" style="flex:1">
+                  <label>工单类型</label>
+                  <select id="tk-new-category" class="tk-input">
+                    <option value="bug">Bug 反馈</option>
+                    <option value="player_report">玩家举报</option>
+                    <option value="appeal">封禁/处罚申诉</option>
+                    <option value="stuck">卡住/异常求助</option>
+                    <option value="refund">物品/资产异常</option>
+                    <option value="other">其它咨询</option>
+                  </select>
                 </div>
               </div>
-              <div id="tk-capture-hint" class="tk-hint">正在尝试截取当前游戏画面...</div>
-              <div id="tk-new-shots" class="tk-shots"></div>
+              <div class="tk-field tk-field-grow">
+                <label>详细说明</label>
+                <textarea id="tk-new-content" class="tk-textarea tk-textarea-grow" placeholder="请尽可能详细说明经过与时间点（支持直接 Ctrl+V 从剪贴板粘贴截图，提交时会自动附带位置与环境诊断信息协助管理员排查）"></textarea>
+              </div>
             </div>
-            <div class="tk-form-foot">
-              <button id="tk-submit-btn" class="tk-btn-primary" type="button">提交工单</button>
+
+            <div class="tk-new-right">
+              <div class="tk-new-shot-box">
+                <div class="tk-shot-head">
+                  <label class="tk-shot-label">游戏截图（最多 4 张）</label>
+                  <div class="tk-shot-btns">
+                    <button id="tk-recapture-btn" class="tk-btn-ghost" type="button">重新截取</button>
+                    <label class="tk-btn-ghost tk-upload-lbl">
+                      上传图片
+                      <input id="tk-new-file" type="file" accept="image/*" multiple class="hidden" />
+                    </label>
+                  </div>
+                </div>
+                <div id="tk-capture-hint" class="tk-hint">正在尝试截取当前游戏画面...</div>
+                <div id="tk-new-shots" class="tk-shots tk-new-shots-grid"></div>
+              </div>
+
+              <div class="tk-new-footer">
+                <div class="tk-hint">提交时将自动附带坐标、载具及周边环境信息供管理员核查。</div>
+                <button id="tk-submit-btn" class="tk-btn-primary tk-submit-lg" type="button">提交工单</button>
+              </div>
             </div>
           </div>
         </div>
