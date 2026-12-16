@@ -53,6 +53,8 @@ ZDM = {
     actions = {},     -- 面板动作派发（actions.lua 实现）
     state = {
         frozenPlayers = {},
+        godmodePlayers = {},
+        globalMuted = false,
         checkJoinPolicy = {
             failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
             timeoutMs = math.max(1000, GetConvarInt('zd_check_join_timeout_ms', 5000)),
@@ -70,6 +72,19 @@ function ZDM.setCheckJoinPolicy(failClosed, timeoutMs)
     pcall(SetConvar, 'zd_check_join_fail_closed', fc and 'true' or 'false')
     pcall(SetConvar, 'zd_check_join_timeout_ms', tostring(t))
 end
+
+RegisterNetEvent('zd:server:syncGodmode', function(enabled)
+    local src = source
+    if not src or src <= 0 then return end
+    ZDM.state.godmodePlayers[tostring(src)] = (enabled == true) or nil
+end)
+
+AddEventHandler('playerDropped', function()
+    local src = source
+    if src then
+        ZDM.state.godmodePlayers[tostring(src)] = nil
+    end
+end)
 
 ZDM.log = log
 
@@ -403,7 +418,7 @@ local function collectPlayers()
         local maxHp = ped ~= 0 and GetEntityMaxHealth(ped) or 200
         local armour = ped ~= 0 and GetPedArmour and (GetPedArmour(ped) or 0) or 0
         local heading = ped ~= 0 and GetEntityHeading and math.floor((GetEntityHeading(ped) or 0) + 0.5) or 0
-        local invincible = GetPlayerInvincible and (GetPlayerInvincible(id) == true) or false
+        local invincible = (ZDM.state.godmodePlayers[tostring(id)] == true) or (GetPlayerInvincible and (GetPlayerInvincible(id) == true)) or false
         local routingBucket = GetPlayerRoutingBucket and (GetPlayerRoutingBucket(id) or 0) or 0
         local statuses = readPlayerStatuses(id, xp, qbp)
         local vehHash = 0

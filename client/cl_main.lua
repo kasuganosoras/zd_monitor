@@ -562,6 +562,9 @@ RegisterNUICallback('selfAction', function(data, cb)
     elseif act == 'godmode' then
         godmode = not godmode
         SetEntityInvincible(ped, godmode or noclip)
+        SetPlayerInvincible(PlayerId(), godmode or noclip)
+        SetEntityProofs(ped, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip)
+        TriggerServerEvent('zd:server:syncGodmode', godmode)
         notify('神仙模式: ' .. (godmode and '开启' or '关闭'))
     elseif act == 'superjump' then
         superjump = not superjump
@@ -1910,11 +1913,35 @@ RegisterNetEvent('zd_monitor:clientAction', function(action, data)
     elseif action == 'unfreeze' then
         FreezeEntityPosition(ped, false)
     elseif action == 'godmode' then
+        godmode = true
         SetEntityInvincible(ped, true)
         SetPlayerInvincible(PlayerId(), true)
+        SetEntityProofs(ped, true, true, true, true, true, true, true, true)
+        TriggerServerEvent('zd:server:syncGodmode', true)
+        notify('管理员已为您开启无敌模式')
     elseif action == 'ungodmode' then
-        SetEntityInvincible(ped, false)
-        SetPlayerInvincible(PlayerId(), false)
+        godmode = false
+        SetEntityInvincible(ped, noclip)
+        SetPlayerInvincible(PlayerId(), noclip)
+        SetEntityProofs(ped, noclip, noclip, noclip, noclip, noclip, noclip, noclip, noclip)
+        TriggerServerEvent('zd:server:syncGodmode', false)
+        notify('管理员已为您关闭无敌模式')
+    end
+end)
+
+CreateThread(function()
+    while true do
+        if godmode then
+            local ped = PlayerPedId()
+            if ped ~= 0 then
+                SetEntityInvincible(ped, true)
+                SetPlayerInvincible(PlayerId(), true)
+                SetEntityProofs(ped, true, true, true, true, true, true, true, true)
+            end
+            Wait(350)
+        else
+            Wait(1000)
+        end
     end
 end)
 

@@ -55,6 +55,30 @@ local function extractByPath(args, pathStr)
     return cur
 end
 
+local function checkGlobalMuted(src)
+    if not ZDM.state.globalMuted then return false end
+    local sid = tonumber(src) or 0
+    if sid <= 0 then return false end
+    CancelEvent()
+    if ZDM.lib and ZDM.lib.notify then
+        ZDM.lib.notify(sid, '当前处于全服禁言状态，暂无法发送聊天消息', 'warning')
+    end
+    return true
+end
+
+function ZDM.lib.isChatMuteSupported()
+    for _, res in ipairs({ 'chat', 'ice_chat', 'ice_chatV2', 'zerodream_chats', 'esx_chat_theme' }) do
+        if GetResourceState(res) == 'started' then
+            return true
+        end
+    end
+    local cfg = ZDM.state.chatAdapter
+    if type(cfg) == 'table' and cfg.enabled and tostring(cfg.capture_event or '') ~= '' then
+        return true
+    end
+    return false
+end
+
 function ZDM.applyChatAdapterConfig(cfg)
     if type(cfg) ~= 'table' then
         ZDM.state.chatAdapter = nil
@@ -65,11 +89,12 @@ function ZDM.applyChatAdapterConfig(cfg)
     if cfg.enabled and evName ~= '' and not registeredCaptureEvents[evName] then
         registeredCaptureEvents[evName] = true
         RegisterNetEvent(evName, function(...)
+            local src = tonumber(source) or 0
+            if checkGlobalMuted(src) then return end
             local activeCfg = ZDM.state.chatAdapter
             if not activeCfg or not activeCfg.enabled or activeCfg.capture_event ~= evName then
                 return
             end
-            local src = tonumber(source) or 0
             if src <= 0 then return end
             local args = { ... }
             local msgVal = extractByPath(args, activeCfg.message_path or 'args[0]')
@@ -104,16 +129,21 @@ RegisterNetEvent('zd_monitor:internal:chatProbeReport', reportChatProbeToPanel)
 
 -- 默认内置兼容事件
 AddEventHandler('chatMessage', function(sourceId, author, text)
-    emitInGameChat(tonumber(sourceId) or tonumber(source), author, text)
+    local sid = tonumber(sourceId) or tonumber(source) or 0
+    if checkGlobalMuted(sid) then return end
+    emitInGameChat(sid, author, text)
 end)
 
 AddEventHandler('_chat:messageEntered', function(author, _color, text)
-    emitInGameChat(tonumber(source), author, text)
+    local sid = tonumber(source) or 0
+    if checkGlobalMuted(sid) then return end
+    emitInGameChat(sid, author, text)
 end)
 
 RegisterNetEvent('ice_chat:sendMessage', function(text)
-    local src = tonumber(source)
-    if not src or src <= 0 then return end
+    local src = tonumber(source) or 0
+    if src <= 0 then return end
+    if checkGlobalMuted(src) then return end
     emitInGameChat(src, GetPlayerName(src), text)
 end)
 
