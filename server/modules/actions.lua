@@ -88,6 +88,40 @@ function ZDM.actions.handle(reqId, data)
         local msg = tostring(data and data.message or '')
         local sender = tostring(data and data.sender or 'System')
         if msg == '' then return replyAction(reqId, false, '消息不能为空') end
+        local customCfg = ZDM.state and ZDM.state.chatAdapter
+        if type(customCfg) == 'table' and customCfg.enabled and tostring(customCfg.send_event or '') ~= '' and tostring(customCfg.send_args_template or '') ~= '' then
+            local okTpl, tplArgs = pcall(json.decode, tostring(customCfg.send_args_template))
+            if okTpl and type(tplArgs) == 'table' then
+                local nowUnix = os.time()
+                local isAdmin = (identifier == '')
+                local identVal = identifier ~= '' and identifier or ('admin_' .. sender)
+                local function renderNode(v)
+                    if type(v) == 'string' then
+                        if v == '{{timestamp}}' then return nowUnix end
+                        if v == '{{is_admin}}' then return isAdmin end
+                        local s = v:gsub('{{message}}', msg):gsub('{{sender}}', sender):gsub('{{identifier}}', identVal):gsub('{{timestamp}}', tostring(nowUnix))
+                        return s
+                    elseif type(v) == 'table' then
+                        local out = {}
+                        for k, val in pairs(v) do
+                            out[k] = renderNode(val)
+                        end
+                        return out
+                    end
+                    return v
+                end
+                local rendered = renderNode(tplArgs)
+                TriggerClientEvent(tostring(customCfg.send_event), -1, table.unpack(rendered))
+                if ZDM.txCompat and ZDM.txCompat.emit then
+                    if identifier == '' then
+                        ZDM.txCompat.emit('announcement', { author = sender, message = msg })
+                    elseif src then
+                        ZDM.txCompat.emit('playerDirectMessage', { target = src, author = sender, message = msg })
+                    end
+                end
+                return replyAction(reqId, true, 'ok')
+            end
+        end
         if GetResourceState('ice_chatV2') == 'started' or GetResourceState('ice_chat') == 'started' then
             local senderId = 0
             local resolvedOnline = identifier ~= '' and findOnlineSource(identifier) or nil
@@ -865,6 +899,11 @@ function ZDM.actions.handle(reqId, data)
     elseif action == 'set_check_join_policy' then
         if ZDM.setCheckJoinPolicy then
             ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
+        end
+        return replyAction(reqId, true, 'ok')
+    elseif action == 'set_chat_adapter' then
+        if ZDM.applyChatAdapterConfig then
+            ZDM.applyChatAdapterConfig(data and data.config)
         end
         return replyAction(reqId, true, 'ok')
     end
