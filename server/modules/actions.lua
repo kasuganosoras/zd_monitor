@@ -840,6 +840,9 @@ function ZDM.actions.handle(reqId, data)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         return replyAction(reqId, true, ('已更新状态 %s'):format(statusType))
     elseif action == 'kill' or action == 'repair_vehicle' or action == 'explode_vehicle' or action == 'freeze' or action == 'unfreeze' or action == 'delete_vehicle' or action == 'godmode' or action == 'ungodmode' then
+        if action == 'freeze' or action == 'unfreeze' then
+            ZDM.state.frozenPlayers[tostring(src)] = (action == 'freeze') or nil
+        end
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         return replyAction(reqId, true, '已下发执行指令: ' .. action)
     elseif action == 'notify' then
@@ -977,7 +980,7 @@ function ZDM.actions.handle(reqId, data)
             local tid = tonumber(pid)
             if tid then
                 ZDM.state.frozenPlayers[tostring(tid)] = isFreeze or nil
-                TriggerClientEvent('zd:client:adminAction', tid, isFreeze and 'freeze' or 'unfreeze')
+                TriggerClientEvent('zd_monitor:clientAction', tid, isFreeze and 'freeze' or 'unfreeze')
                 cnt = cnt + 1
             end
         end

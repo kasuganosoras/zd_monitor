@@ -85,6 +85,7 @@ AddEventHandler('playerDropped', function()
     if src then
         ZDM.state.godmodePlayers[tostring(src)] = nil
         ZDM.state.mutedPlayers[tostring(src)] = nil
+        ZDM.state.frozenPlayers[tostring(src)] = nil
     end
 end)
 
@@ -494,6 +495,7 @@ local function collectPlayers()
             routing_bucket = routingBucket,
             invincible = invincible,
             muted = ZDM.state.mutedPlayers[tostring(id)] == true,
+            frozen = (ZDM.state.frozenPlayers[tostring(id)] == true) or (ZDM.state.frozenPlayers[id] == true),
             inVehicle = veh ~= 0,
             in_vehicle = veh ~= 0,
             plate = plate,
