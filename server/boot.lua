@@ -53,8 +53,23 @@ ZDM = {
     actions = {},     -- 面板动作派发（actions.lua 实现）
     state = {
         frozenPlayers = {},
+        checkJoinPolicy = {
+            failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
+            timeoutMs = math.max(1000, GetConvarInt('zd_check_join_timeout_ms', 5000)),
+        },
     },
 }
+
+function ZDM.setCheckJoinPolicy(failClosed, timeoutMs)
+    local fc = (failClosed == true or tostring(failClosed) == 'true')
+    local t = math.floor(tonumber(timeoutMs) or 5000)
+    if t < 1000 then t = 1000 end
+    if t > 30000 then t = 30000 end
+    ZDM.state.checkJoinPolicy.failClosed = fc
+    ZDM.state.checkJoinPolicy.timeoutMs = t
+    pcall(SetConvar, 'zd_check_join_fail_closed', fc and 'true' or 'false')
+    pcall(SetConvar, 'zd_check_join_timeout_ms', tostring(t))
+end
 
 ZDM.log = log
 
@@ -636,8 +651,9 @@ AddEventHandler('playerConnecting', function(name, setKickReason, deferrals)
     deferrals.update('[ZDAdmin] 正在校验账号与服务器白名单状态...')
 
     local done = false
-    local failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true'
-    local timeoutMs = GetConvarInt('zd_check_join_timeout_ms', 5000)
+    local policy = (ZDM.state and ZDM.state.checkJoinPolicy) or {}
+    local failClosed = policy.failClosed == true
+    local timeoutMs = tonumber(policy.timeoutMs) or 5000
     if timeoutMs < 1000 then timeoutMs = 1000 end
 
     postIntercom('/check-join', {

@@ -855,6 +855,11 @@ function ZDM.actions.handle(reqId, data)
             ZDM.txCompat.emit(evName, payload)
         end
         return replyAction(reqId, true, 'ok')
+    elseif action == 'set_check_join_policy' then
+        if ZDM.setCheckJoinPolicy then
+            ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
+        end
+        return replyAction(reqId, true, 'ok')
     end
 
     -- 交给其它资源通过 exports.zd_monitor:RegisterAction 注册的处理器
