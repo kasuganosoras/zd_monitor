@@ -2444,12 +2444,7 @@ document.addEventListener('keydown', (e) => {
     tmpCtx.putImageData(imgData, 0, 0);
 
     const outCtx = outCanvas.getContext('2d');
-    // WebGL readPixels 从左下角开始，需垂直翻转写入 2D canvas
-    outCtx.save();
-    outCtx.translate(0, outCanvas.height);
-    outCtx.scale(1, -1);
     outCtx.drawImage(tmpCanvas, 0, 0, outCanvas.width, outCanvas.height);
-    outCtx.restore();
     return outCanvas.toDataURL('image/jpeg', 0.85);
   }
 
