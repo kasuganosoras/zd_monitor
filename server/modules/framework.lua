@@ -44,6 +44,19 @@ local function resolveIdentity(src)
                 local full = (fn .. ' ' .. ln):gsub('^%s+', ''):gsub('%s+$', '')
                 if full ~= '' then name = full end
             end
+        else
+            local core = fw.getCore and fw.getCore() or nil
+            if core and core.Player and core.Player.GetData then
+                local okC, pdata = pcall(core.Player.GetData, src)
+                if okC and type(pdata) == 'table' then
+                    if pdata.identifier and pdata.identifier ~= '' then
+                        ident = tostring(pdata.identifier)
+                    end
+                    if pdata.name and pdata.name ~= '' then
+                        name = tostring(pdata.name)
+                    end
+                end
+            end
         end
     end
     return ident, name, esx
