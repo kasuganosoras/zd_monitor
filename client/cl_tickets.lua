@@ -1,6 +1,6 @@
 local ticketEnabled = GetConvar('zdAdmin-ticketEnabled', 'true') ~= 'false'
 local ticketCommand = GetConvar('zdAdmin-ticketCommand', 'ticket')
-local ticketKeybind = (GetConvar('zdAdmin-ticketKeybind', 'F7') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+local ticketKeybind = (GetConvar('zdAdmin-ticketKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
 
 if not ticketCommand or ticketCommand == '' then
     ticketCommand = 'ticket'

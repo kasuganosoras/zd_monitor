@@ -448,7 +448,10 @@ RegisterCommand('tx', function()
     TriggerServerEvent('zd:server:requestOpenMenu')
 end, false)
 
-RegisterKeyMapping('zd', '打开 ZDAdmin 快捷管理菜单', 'keyboard', 'F10')
+local menuKeybind = (GetConvar('zdAdmin-menuKeybind', 'F10') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if menuKeybind ~= '' then
+    RegisterKeyMapping('zd', '打开 ZDAdmin 快捷管理菜单', 'keyboard', menuKeybind)
+end
 
 RegisterNUICallback('close', function(_, cb)
     menuOpen = false
@@ -536,7 +539,10 @@ RegisterCommand('zd:noclip', function()
     toggleNoClipSelf(true)
 end, false)
 
-RegisterKeyMapping('zd:noclip', 'ZDAdmin NoClip 开关', 'keyboard', 'INSERT')
+local noclipKeybind = (GetConvar('zdAdmin-noclipKeybind', 'INSERT') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if noclipKeybind ~= '' then
+    RegisterKeyMapping('zd:noclip', 'ZDAdmin NoClip 开关', 'keyboard', noclipKeybind)
+end
 
 RegisterNUICallback('selfAction', function(data, cb)
     local act = data.action
