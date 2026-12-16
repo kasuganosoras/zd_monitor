@@ -81,6 +81,15 @@ function ZDM.lib.isChatMuteSupported()
             return true
         end
     end
+    if GetNumResources and GetResourceByFindIndex then
+        local total = GetNumResources() or 0
+        for i = 0, total - 1 do
+            local name = GetResourceByFindIndex(i)
+            if name and name:lower():find('chat', 1, true) and GetResourceState(name) == 'started' then
+                return true
+            end
+        end
+    end
     local cfg = ZDM.state.chatAdapter
     if type(cfg) == 'table' and cfg.enabled and tostring(cfg.capture_event or '') ~= '' then
         return true
