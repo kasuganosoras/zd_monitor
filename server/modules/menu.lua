@@ -491,8 +491,9 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 STATE.frozenLicenses[lic] = nextFrozen or nil
                 if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
             end
-            if not nextFrozen and next(STATE.frozenPlayers) == nil then
+            if not nextFrozen then
                 STATE.globalFrozen = false
+                if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
             end
             TriggerClientEvent('zd_monitor:clientAction', tid, nextFrozen and 'freeze' or 'unfreeze')
             ZDM.post('/player-action', {

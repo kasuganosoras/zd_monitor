@@ -454,6 +454,12 @@ function ZDM.actions.handle(reqId, data)
     elseif action == 'freeze_all' or action == 'unfreeze_all' then
         local isFreeze = (action == 'freeze_all')
         ZDM.state.globalFrozen = isFreeze
+        if not isFreeze then
+            ZDM.state.frozenPlayers = {}
+            ZDM.state.frozenLicenses = {}
+            if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+        end
+        if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
         local cnt = 0
         for _, pid in ipairs(GetPlayers()) do
             local tid = tonumber(pid)
@@ -1039,8 +1045,9 @@ function ZDM.actions.handle(reqId, data)
                 ZDM.state.frozenLicenses[lic] = isFreeze or nil
                 if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
             end
-            if not isFreeze and next(ZDM.state.frozenPlayers) == nil then
+            if not isFreeze then
                 ZDM.state.globalFrozen = false
+                if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
             end
         elseif action == 'godmode' or action == 'ungodmode' then
             ZDM.state.godmodePlayers[tostring(src)] = (action == 'godmode') or nil

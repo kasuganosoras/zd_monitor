@@ -69,6 +69,12 @@ function ZDM.saveFrozenLicenses()
     end
 end
 
+function ZDM.saveGlobalFrozen()
+    if SetResourceKvp then
+        pcall(SetResourceKvp, 'zd_global_frozen', ZDM.state.globalFrozen == true and 'true' or 'false')
+    end
+end
+
 if GetResourceKvpString then
     local okK, rawK = pcall(GetResourceKvpString, 'zd_frozen_licenses')
     if okK and type(rawK) == 'string' and rawK ~= '' then
@@ -76,6 +82,10 @@ if GetResourceKvpString then
         if okD and type(dec) == 'table' then
             ZDM.state.frozenLicenses = dec
         end
+    end
+    local okG, rawG = pcall(GetResourceKvpString, 'zd_global_frozen')
+    if okG and rawG == 'true' then
+        ZDM.state.globalFrozen = true
     end
 end
 
