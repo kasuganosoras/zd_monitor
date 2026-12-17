@@ -31,6 +31,13 @@ local stayInVehicle = false
 local vehGodmode = false
 local vehKeepClean = false
 local vehBulletproof = false
+local selfToggledVehicles = {}
+
+local function rememberSelfVehicle(veh)
+    if veh and veh ~= 0 then
+        selfToggledVehicles[veh] = true
+    end
+end
 local showCoords = false
 local nightVision = false
 local thermalVision = false
@@ -327,12 +334,18 @@ local function resetRuntimeToggles()
 end
 
 local function resetVehicleSelfToggles()
-    local veh = GetVehiclePedIsIn(PlayerPedId(), false)
-    if veh ~= 0 then
-        SetEntityInvincible(veh, false)
-        SetVehicleCanBeVisiblyDamaged(veh, true)
-        SetVehicleTyresCanBurst(veh, true)
+    local function resetOne(veh)
+        if veh and veh ~= 0 and DoesEntityExist(veh) then
+            SetEntityInvincible(veh, false)
+            SetVehicleCanBeVisiblyDamaged(veh, true)
+            SetVehicleTyresCanBurst(veh, true)
+        end
     end
+    for veh in pairs(selfToggledVehicles) do
+        resetOne(tonumber(veh))
+    end
+    resetOne(GetVehiclePedIsIn(PlayerPedId(), false))
+    selfToggledVehicles = {}
 end
 
 local function revokeSelfTogglesIfDemoted()
@@ -831,17 +844,20 @@ RegisterNUICallback('selfAction', function(data, cb)
         vehGodmode = not vehGodmode
         local veh = GetVehiclePedIsIn(ped, false)
         if veh ~= 0 then
+            if vehGodmode then rememberSelfVehicle(veh) end
             SetEntityInvincible(veh, vehGodmode)
             SetVehicleCanBeVisiblyDamaged(veh, not vehGodmode)
         end
         notify('载具无敌: ' .. (vehGodmode and '开启' or '关闭'))
     elseif act == 'vehKeepClean' then
         vehKeepClean = not vehKeepClean
+        if vehKeepClean then rememberSelfVehicle(GetVehiclePedIsIn(ped, false)) end
         notify('保持载具洁净: ' .. (vehKeepClean and '开启' or '关闭'))
     elseif act == 'vehBulletproof' then
         vehBulletproof = not vehBulletproof
         local veh = GetVehiclePedIsIn(ped, false)
         if veh ~= 0 then
+            if vehBulletproof then rememberSelfVehicle(veh) end
             SetVehicleTyresCanBurst(veh, not vehBulletproof)
         end
         notify('防爆轮胎: ' .. (vehBulletproof and '开启' or '关闭'))
@@ -1756,6 +1772,9 @@ CreateThread(function()
             end
             local veh = GetVehiclePedIsIn(ped, false)
             if veh ~= 0 then
+                if vehGodmode or vehKeepClean or vehBulletproof then
+                    rememberSelfVehicle(veh)
+                end
                 if vehGodmode then
                     SetEntityInvincible(veh, true)
                     SetVehicleCanBeVisiblyDamaged(veh, false)
