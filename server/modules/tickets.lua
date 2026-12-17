@@ -18,8 +18,16 @@ local function resolvePlayerIdents(src)
     return license, idents
 end
 
+local function isTicketEnabled()
+    return GetConvar('zdAdmin-ticketEnabled', 'true') ~= 'false'
+end
+
 RegisterNetEvent('zd:server:ticketList', function()
     local src = source
+    if not isTicketEnabled() then
+        TriggerClientEvent('zd:client:ticketList', src, false, {})
+        return
+    end
     local license, idents = resolvePlayerIdents(src)
     ZDM.post('/tickets/list', {
         license = license,
@@ -38,6 +46,10 @@ end)
 
 RegisterNetEvent('zd:server:ticketDetail', function(ticketId)
     local src = source
+    if not isTicketEnabled() then
+        TriggerClientEvent('zd:client:ticketDetail', src, false, { error = '支持工单功能已关闭' })
+        return
+    end
     local license = resolvePlayerIdents(src)
     ZDM.post('/tickets/detail', {
         ticket_id = tonumber(ticketId) or 0,
@@ -56,6 +68,10 @@ end)
 
 RegisterNetEvent('zd:server:ticketCreate', function(payload)
     local src = source
+    if not isTicketEnabled() then
+        TriggerClientEvent('zd:client:ticketCreateResult', src, false, { error = '支持工单功能已关闭' })
+        return
+    end
     local p = type(payload) == 'table' and payload or {}
     local license, idents = resolvePlayerIdents(src)
     local name = GetPlayerName(src) or ('Player_' .. tostring(src))
@@ -89,6 +105,10 @@ end)
 
 RegisterNetEvent('zd:server:ticketReply', function(payload)
     local src = source
+    if not isTicketEnabled() then
+        TriggerClientEvent('zd:client:ticketReplyResult', src, false, { error = '支持工单功能已关闭' })
+        return
+    end
     local p = type(payload) == 'table' and payload or {}
     local license = resolvePlayerIdents(src)
     local name = GetPlayerName(src) or ('Player_' .. tostring(src))
@@ -120,6 +140,10 @@ local ticketCmd = GetConvar('zdAdmin-ticketCommand', 'ticket'):gsub('^/', '')
 if ticketCmd == '' then ticketCmd = 'ticket' end
 RegisterCommand(ticketCmd, function(src)
     if src and src > 0 then
+        if not isTicketEnabled() then
+            TriggerClientEvent('zd:client:notify', src, '支持工单功能已关闭')
+            return
+        end
         TriggerClientEvent('zd:client:openTicketUI', src)
     end
 end, false)

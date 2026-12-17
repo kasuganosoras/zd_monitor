@@ -2303,9 +2303,16 @@ document.addEventListener('keydown', (e) => {
     }
   }
 
+  function isSafeTicketImageSrc(src) {
+    if (typeof src !== 'string') return false;
+    const s = src.trim();
+    return s.startsWith('data:image/') || s.startsWith('/api/v1/tickets/assets/');
+  }
+
   function renderShotThumbnails(container, arr, onRemove) {
     container.innerHTML = '';
     arr.forEach((src, idx) => {
+      if (!isSafeTicketImageSrc(src)) return;
       const card = document.createElement('div');
       card.className = 'tk-shot-card';
       const img = document.createElement('img');
@@ -2313,7 +2320,9 @@ document.addEventListener('keydown', (e) => {
       img.onclick = () => {
         const box = document.createElement('div');
         box.className = 'tk-lightbox';
-        box.innerHTML = `<img src="${src}" />`;
+        const big = document.createElement('img');
+        big.src = src;
+        box.appendChild(big);
         box.onclick = () => box.remove();
         document.body.appendChild(box);
       };
