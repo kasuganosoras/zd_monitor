@@ -461,14 +461,23 @@ function ZDM.actions.handle(reqId, data)
         end
         if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
         local cnt = 0
+        local licChanged = false
         for _, pid in ipairs(GetPlayers()) do
             local tid = tonumber(pid)
             if tid then
                 ZDM.state.frozenPlayers[tostring(tid)] = isFreeze or nil
+                if isFreeze and GetPlayerIdentifierByType then
+                    local lic = GetPlayerIdentifierByType(tid, 'license') or ''
+                    if lic ~= '' and not ZDM.state.frozenLicenses[lic] then
+                        ZDM.state.frozenLicenses[lic] = true
+                        licChanged = true
+                    end
+                end
                 TriggerClientEvent('zd_monitor:clientAction', tid, isFreeze and 'freeze' or 'unfreeze')
                 cnt = cnt + 1
             end
         end
+        if licChanged and ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
         return replyAction(reqId, true, ('已%s %d 名在线玩家'):format(isFreeze and '冻结' or '解冻', cnt))
     elseif action == 'delete_all_vehicles' then
         local cnt = 0
