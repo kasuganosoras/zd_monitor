@@ -326,14 +326,25 @@ local function resetRuntimeToggles()
     SetPlayerIdsEnabled(false)
 end
 
+local function resetVehicleSelfToggles()
+    local veh = GetVehiclePedIsIn(PlayerPedId(), false)
+    if veh ~= 0 then
+        SetEntityInvincible(veh, false)
+        SetVehicleCanBeVisiblyDamaged(veh, true)
+        SetVehicleTyresCanBurst(veh, true)
+    end
+end
+
 local function revokeSelfTogglesIfDemoted()
     if IsNoClipEnabled() then SetNoClipEnabled(false) end
-    local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
+    local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision or vehGodmode or vehKeepClean or vehBulletproof
     noclip = false
     resetRuntimeToggles()
+    resetVehicleSelfToggles()
     if hadActive then
         applyPersistentToggles(true)
     end
+    saveMenuToggles()
 end
 
 RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
@@ -344,6 +355,13 @@ RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
         return
     end
     loadMenuToggles()
+end)
+
+-- 面板修改管理员/权限组后立即触发权限复核；非管理员不发起请求。
+RegisterNetEvent('zd:client:refreshAdminPermissions', function()
+    if adminAccess then
+        TriggerServerEvent('zd:server:checkSelfToggles')
+    end
 end)
 
 CreateThread(function()

@@ -415,6 +415,9 @@ function ZDM.actions.handle(reqId, data)
             time_info = caps.timeInfo or {},
             global_frozen = ZDM.state.globalFrozen == true,
         }))
+    elseif action == 'refresh_admin_perms' then
+        TriggerClientEvent('zd:client:refreshAdminPermissions', -1)
+        return replyAction(reqId, true, 'ok')
     elseif action == 'announce_all' then
         local msg = tostring(data and data.message or ''):gsub('^%s+', ''):gsub('%s+$', '')
         if msg == '' then
