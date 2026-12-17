@@ -129,7 +129,10 @@ function ZDM.actions.handle(reqId, data)
                     if type(v) == 'string' then
                         if v == '{{timestamp}}' then return nowUnix end
                         if v == '{{is_admin}}' then return isAdmin end
-                        local s = v:gsub('{{message}}', msg):gsub('{{sender}}', sender):gsub('{{identifier}}', identVal):gsub('{{timestamp}}', tostring(nowUnix))
+                        local s = v:gsub('{{message}}', function() return msg end)
+                            :gsub('{{sender}}', function() return sender end)
+                            :gsub('{{identifier}}', function() return identVal end)
+                            :gsub('{{timestamp}}', function() return tostring(nowUnix) end)
                         return s
                     elseif type(v) == 'table' then
                         local out = {}
@@ -141,7 +144,10 @@ function ZDM.actions.handle(reqId, data)
                     return v
                 end
                 local rendered = renderNode(tplArgs)
-                TriggerClientEvent(tostring(customCfg.send_event), -1, table.unpack(rendered))
+                local okEmit, errEmit = pcall(TriggerClientEvent, tostring(customCfg.send_event), -1, table.unpack(rendered))
+                if not okEmit then
+                    return replyAction(reqId, false, '发送自定义聊天事件失败: ' .. tostring(errEmit))
+                end
                 if ZDM.txCompat and ZDM.txCompat.emit then
                     if identifier == '' then
                         ZDM.txCompat.emit('announcement', { author = sender, message = msg })

@@ -76,9 +76,29 @@ local function checkGlobalMuted(src)
 end
 
 function ZDM.lib.isChatMuteSupported()
-    -- zd_monitor 默认挂载 chatMessage / _chat:messageEntered / ice_chat:sendMessage 及聊天适配器事件，在线即可使用全服禁言
-    return ZDM.enabled == true
+    if not ZDM.enabled then return false end
+    local cfg = ZDM.state and ZDM.state.chatAdapter
+    if type(cfg) == 'table' and cfg.enabled and tostring(cfg.capture_event or '') ~= '' then
+        return true
+    end
+    for _, res in ipairs({ 'ice_chatV2', 'ice_chat', 'zerodream_chats', 'chat' }) do
+        if GetResourceState(res) == 'started' then
+            return true
+        end
+    end
+    return false
 end
+
+-- 确保 zd_monitor 的聊天拦截事件处理器先于聊天资源注册，避免 CancelEvent 失效
+CreateThread(function()
+    Wait(1500)
+    if not ZDM.enabled then return end
+    for _, res in ipairs({ 'chat', 'ice_chatV2', 'ice_chat', 'zerodream_chats' }) do
+        if GetResourceState(res) == 'started' then
+            ExecuteCommand('restart ' .. res)
+        end
+    end
+end)
 
 function ZDM.applyChatAdapterConfig(cfg)
     if type(cfg) ~= 'table' then
@@ -124,9 +144,8 @@ local function reportChatProbeToPanel(report)
     end)
 end
 
--- 跨资源导出供临时探针直接调用（比跨资源 TriggerEvent 更可靠）
+-- 跨资源导出供临时探针直接调用（仅限服务端导出，禁止客户端网络事件伪造上报）
 exports('ReportChatProbe', reportChatProbeToPanel)
-RegisterNetEvent('zd_monitor:internal:chatProbeReport', reportChatProbeToPanel)
 
 -- 默认内置兼容事件
 AddEventHandler('chatMessage', function(sourceId, author, text)
