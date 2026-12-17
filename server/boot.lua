@@ -75,6 +75,39 @@ function ZDM.saveGlobalFrozen()
     end
 end
 
+local function resolvePlayerLicense(src)
+    if GetPlayerIdentifierByType then
+        local lic = GetPlayerIdentifierByType(src, 'license') or ''
+        if lic ~= '' then return lic end
+    end
+    if GetPlayerIdentifier then
+        local lic = GetPlayerIdentifier(src, 0) or ''
+        if lic ~= '' then return lic end
+    end
+    if GetPlayerIdentifiers then
+        for _, ident in ipairs(GetPlayerIdentifiers(src) or {}) do
+            if type(ident) == 'string' and ident:sub(1, 8) == 'license:' then
+                return ident
+            end
+        end
+    end
+    return ''
+end
+
+-- While a global freeze is active, persist every participating player's license
+-- as soon as we learn it. This keeps the freeze effective if the player leaves
+-- before an admin later unfreezes an individual player and clears the global flag.
+local function persistGlobalFrozenLicense(src, saveNow)
+    if not ZDM.state.globalFrozen then return end
+    local lic = resolvePlayerLicense(src)
+    if lic ~= '' and not ZDM.state.frozenLicenses[lic] then
+        ZDM.state.frozenLicenses[lic] = true
+        if saveNow and ZDM.saveFrozenLicenses then
+            ZDM.saveFrozenLicenses()
+        end
+    end
+end
+
 if GetResourceKvpString then
     local okK, rawK = pcall(GetResourceKvpString, 'zd_frozen_licenses')
     if okK and type(rawK) == 'string' and rawK ~= '' then
@@ -105,6 +138,7 @@ end
 AddEventHandler('playerDropped', function()
     local src = source
     if src then
+        persistGlobalFrozenLicense(src, true)
         ZDM.state.godmodePlayers[tostring(src)] = nil
         ZDM.state.frozenPlayers[tostring(src)] = nil
     end
@@ -659,7 +693,10 @@ RegisterNetEvent('zd:server:clientReady', function()
     st.graceUntil = now + HB_GRACE_JOIN_SEC
     clientHeartbeats[src] = st
     sendHbChallenge(src, st, now)
-    local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
+    local lic = resolvePlayerLicense(src)
+    if ZDM.state.globalFrozen then
+        persistGlobalFrozenLicense(src, true)
+    end
     if ZDM.state.globalFrozen or (lic ~= '' and ZDM.state.frozenLicenses[lic]) then
         ZDM.state.frozenPlayers[tostring(src)] = true
         TriggerClientEvent('zd_monitor:clientAction', src, 'freeze')
