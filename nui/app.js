@@ -540,7 +540,9 @@ function getMenuSpec(id) {
     if (menuCaps.time && hasPerm('settings:edit')) {
       items.push({ icon: 'cloud', label: '世界环境选项', arrow: true, run: () => pushMenu('worldTime') });
     }
-    items.push({ icon: 'sliders', label: '其他功能选项', arrow: true, run: () => pushMenu('miscOpts') });
+    if (hasPerm(['settings:edit', 'server:chat', 'players:edit']) || (menuCaps.items && hasPerm('players:inventory'))) {
+      items.push({ icon: 'sliders', label: '其他功能选项', arrow: true, run: () => pushMenu('miscOpts') });
+    }
     return {
       breadcrumb: '主菜单',
       items

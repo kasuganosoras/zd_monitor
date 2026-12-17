@@ -326,17 +326,21 @@ local function resetRuntimeToggles()
     SetPlayerIdsEnabled(false)
 end
 
+local function revokeSelfTogglesIfDemoted()
+    if IsNoClipEnabled() then SetNoClipEnabled(false) end
+    local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
+    noclip = false
+    resetRuntimeToggles()
+    if hadActive then
+        applyPersistentToggles(true)
+    end
+end
+
 RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
     adminAccess = allowed == true
     menuPerms = type(perms) == 'table' and perms or {}
     if not allowed or not hasPermission('players:edit') then
-        if IsNoClipEnabled() then SetNoClipEnabled(false) end
-        local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
-        noclip = false
-        resetRuntimeToggles()
-        if hadActive then
-            applyPersistentToggles(true)
-        end
+        revokeSelfTogglesIfDemoted()
         return
     end
     loadMenuToggles()
@@ -392,6 +396,9 @@ end)
 RegisterNetEvent('zd:client:openMenu', function(data)
     adminAccess = true
     menuPerms = type(data.perms) == 'table' and data.perms or {}
+    if not hasPermission('players:edit') then
+        revokeSelfTogglesIfDemoted()
+    end
     menuOpen = true
     nuiTyping = false
     cursorEnabled = false
