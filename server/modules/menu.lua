@@ -493,6 +493,20 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
             end
             if not nextFrozen then
+                if STATE.globalFrozen then
+                    local changed = false
+                    for k, v in pairs(STATE.frozenPlayers) do
+                        if v and k ~= key then
+                            local oid = tonumber(k)
+                            local olic = oid and GetPlayerIdentifierByType and (GetPlayerIdentifierByType(oid, 'license') or '') or ''
+                            if olic ~= '' and not STATE.frozenLicenses[olic] then
+                                STATE.frozenLicenses[olic] = true
+                                changed = true
+                            end
+                        end
+                    end
+                    if changed and ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+                end
                 STATE.globalFrozen = false
                 if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
             end

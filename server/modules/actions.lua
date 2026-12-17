@@ -1046,6 +1046,20 @@ function ZDM.actions.handle(reqId, data)
                 if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
             end
             if not isFreeze then
+                if ZDM.state.globalFrozen then
+                    local changed = false
+                    for k, v in pairs(ZDM.state.frozenPlayers) do
+                        if v and k ~= tostring(src) then
+                            local oid = tonumber(k)
+                            local olic = oid and GetPlayerIdentifierByType and (GetPlayerIdentifierByType(oid, 'license') or '') or ''
+                            if olic ~= '' and not ZDM.state.frozenLicenses[olic] then
+                                ZDM.state.frozenLicenses[olic] = true
+                                changed = true
+                            end
+                        end
+                    end
+                    if changed and ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+                end
                 ZDM.state.globalFrozen = false
                 if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
             end
