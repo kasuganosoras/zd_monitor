@@ -55,8 +55,35 @@ local PLAYERS_PERMS = {
 }
 ZDM.ACTION_PERMS = PLAYERS_PERMS
 
+local MENU_DISPATCH_ACTIONS = {
+    give_money = true,
+    take_money = true,
+    give_account = true,
+    take_account = true,
+    give_item = true,
+    take_item = true,
+    revive = true,
+    heal = true,
+    armor = true,
+    kill = true,
+    unfreeze = true,
+    godmode = true,
+    ungodmode = true,
+    mute = true,
+    unmute = true,
+    repair_vehicle = true,
+    explode_vehicle = true,
+    delete_vehicle = true,
+    skip_wechat = true,
+    clear_wechat = true,
+    skip_tut = true,
+    force_tut = true,
+    reset_tut = true,
+    set_status = true,
+}
+
 local function hasPermission(perms, required)
-    if not required or required == '' then return true end
+    if not required or required == '' then return false end
     if type(perms) ~= 'table' then return false end
     if type(required) == 'table' then
         for _, req in ipairs(required) do
@@ -557,14 +584,26 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 end
             end)
         else
-            -- 菜单里没有专门实现的动作，统一交给面板动作通道
-            local payload = type(extraPayload) == 'table' and extraPayload or {}
+            if not MENU_DISPATCH_ACTIONS[action] then
+                TriggerClientEvent('zd:client:notify', src, '不支持的菜单动作: ' .. tostring(action))
+                return
+            end
+            -- 菜单里没有专门实现的动作，统一交给面板动作通道（过滤保留字段）
+            local payload = {}
+            if type(extraPayload) == 'table' then
+                for k, v in pairs(extraPayload) do
+                    local lk = tostring(k):lower()
+                    if lk ~= 'action' and lk ~= 'server_id' and lk ~= 'source' and lk ~= 'identifier' and lk ~= 'author' and lk ~= 'admin' then
+                        payload[k] = v
+                    end
+                end
+            end
             payload.action = action
             payload.server_id = tid
             payload.source = tid
-            if not payload.identifier or payload.identifier == '' then
-                payload.identifier = GetPlayerIdentifierByType(tid, 'license') or ''
-            end
+            payload.identifier = GetPlayerIdentifierByType(tid, 'license') or ''
+            payload.author = adminName
+            payload.admin = adminName
             ZDM.dispatchAction(function(ok, msg)
                 if msg and msg ~= '' then
                     TriggerClientEvent('zd:client:notify', src, msg)

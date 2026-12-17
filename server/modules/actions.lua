@@ -25,9 +25,44 @@ local function flushTxLogs()
     if fn then fn() end
 end
 
+local function doesSourceMatchIdentifier(src, identifier)
+    if not src or not DoesPlayerExist(src) then return false end
+    if not identifier or identifier == '' then return true end
+    local normTarget = identifier:gsub('^char%d+:', ''):gsub('^license:', '')
+    local esx = getESX()
+    if esx and esx.GetPlayerFromId then
+        local okE, xPlayer = pcall(esx.GetPlayerFromId, src)
+        if okE and xPlayer and xPlayer.identifier then
+            local xId = tostring(xPlayer.identifier)
+            if xId == identifier or (normTarget ~= '' and xId:gsub('^char%d+:', ''):gsub('^license:', '') == normTarget) then
+                return true
+            end
+        end
+    end
+    local lic = GetPlayerIdentifierByType and GetPlayerIdentifierByType(src, 'license') or nil
+    if lic and (lic == identifier or lic:gsub('^license:', '') == normTarget) then
+        return true
+    end
+    if GetPlayerIdentifiers then
+        for _, pid in ipairs(GetPlayerIdentifiers(src)) do
+            if pid == identifier or (normTarget ~= '' and pid:gsub('^[^:]+:', '') == normTarget) then
+                return true
+            end
+        end
+    end
+    local qbp = getQBPlayer(src)
+    if qbp and qbp.PlayerData and tostring(qbp.PlayerData.citizenid or '') == identifier then
+        return true
+    end
+    return false
+end
+
 local function findOnlineSource(identifier, hintId)
-    if hintId and tonumber(hintId) and DoesPlayerExist(tonumber(hintId)) then
-        return tonumber(hintId)
+    if hintId and tonumber(hintId) then
+        local h = tonumber(hintId)
+        if DoesPlayerExist(h) and doesSourceMatchIdentifier(h, identifier) then
+            return h
+        end
     end
     if not identifier or identifier == '' then
         return nil
@@ -79,12 +114,7 @@ function ZDM.actions.handle(reqId, data)
         qbp, isQbx = getQBPlayer(src)
     end
 
-    if action == 'exec_command' then
-        local cmd = tostring(data and data.command or '')
-        if cmd == '' then return replyAction(reqId, false, '命令不能为空') end
-        ExecuteCommand(cmd)
-        return replyAction(reqId, true, 'ok')
-    elseif action == 'send_chat' then
+    if action == 'send_chat' then
         local msg = tostring(data and data.message or '')
         local sender = tostring(data and data.sender or 'System')
         if msg == '' then return replyAction(reqId, false, '消息不能为空') end
