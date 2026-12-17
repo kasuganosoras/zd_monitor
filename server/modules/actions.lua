@@ -1092,21 +1092,22 @@ function ZDM.actions.handle(reqId, data)
     elseif action == 'warn' then
         local reason = tostring(data.reason or '请遵守服务器规则')
         local author = tostring(data.author or 'ADMIN')
-        if src then
-            TriggerClientEvent('zd:client:warn', src, author, reason)
-            if ZDM.txCompat and ZDM.txCompat.emit then
-                local targetIds = (type(data.target_ids) == 'table' and data.target_ids) or (GetPlayerIdentifiers and GetPlayerIdentifiers(src)) or {}
-                local targetName = tostring(data.player_name or (GetPlayerName and GetPlayerName(src)) or '')
-                ZDM.txCompat.emit('playerWarned', {
-                    target = src,
-                    targetNetId = src,
-                    targetIds = targetIds,
-                    targetName = targetName,
-                    author = author,
-                    reason = reason,
-                    actionId = tostring(data.action_id or ('ZD-WARN-' .. tostring(os.time()))),
-                })
-            end
+        if not src or (GetPlayerName and not GetPlayerName(src)) then
+            return replyAction(reqId, false, '目标玩家不在线')
+        end
+        TriggerClientEvent('zd:client:warn', src, author, reason)
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            local targetIds = (type(data.target_ids) == 'table' and data.target_ids) or (GetPlayerIdentifiers and GetPlayerIdentifiers(src)) or {}
+            local targetName = tostring(data.player_name or (GetPlayerName and GetPlayerName(src)) or '')
+            ZDM.txCompat.emit('playerWarned', {
+                target = src,
+                targetNetId = src,
+                targetIds = targetIds,
+                targetName = targetName,
+                author = author,
+                reason = reason,
+                actionId = tostring(data.action_id or ('ZD-WARN-' .. tostring(os.time()))),
+            })
         end
         return replyAction(reqId, true, '已向玩家发送警告')
     elseif action == 'kick' then
