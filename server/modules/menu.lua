@@ -296,11 +296,11 @@ RegisterNetEvent('zd:server:requestOpenMenu', function()
     end)
 end)
 
-RegisterNetEvent('zd:server:checkSelfToggles', function()
+RegisterNetEvent('zd:server:checkSelfToggles', function(seq)
     local src = source
     checkAdminAccess(src, function(allowed, perms)
         local canSelf = (allowed == true) and hasPermission(perms, 'players:edit')
-        TriggerClientEvent('zd:client:applySavedToggles', src, canSelf, perms or {})
+        TriggerClientEvent('zd:client:applySavedToggles', src, canSelf, perms or {}, tonumber(seq) or 0)
     end)
 end)
 

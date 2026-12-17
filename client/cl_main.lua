@@ -347,7 +347,20 @@ local function revokeSelfTogglesIfDemoted()
     saveMenuToggles()
 end
 
-RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
+local selfPermRequestSeq = 0
+local lastSelfPermResponseSeq = 0
+local function requestSelfToggleCheck()
+    selfPermRequestSeq = selfPermRequestSeq + 1
+    TriggerServerEvent('zd:server:checkSelfToggles', selfPermRequestSeq)
+end
+
+RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms, seq)
+    if seq and lastSelfPermResponseSeq > seq then
+        return
+    end
+    if seq then
+        lastSelfPermResponseSeq = seq
+    end
     adminAccess = allowed == true
     menuPerms = type(perms) == 'table' and perms or {}
     if not allowed or not hasPermission('players:edit') then
@@ -360,7 +373,7 @@ end)
 -- 面板修改管理员/权限组后立即触发权限复核；非管理员不发起请求。
 RegisterNetEvent('zd:client:refreshAdminPermissions', function()
     if adminAccess then
-        TriggerServerEvent('zd:server:checkSelfToggles')
+        requestSelfToggleCheck()
     end
 end)
 
@@ -368,12 +381,12 @@ CreateThread(function()
     while not NetworkIsPlayerActive(PlayerId()) or PlayerPedId() == 0 do
         Wait(250)
     end
-    TriggerServerEvent('zd:server:checkSelfToggles')
+    requestSelfToggleCheck()
 end)
 
 AddEventHandler('playerSpawned', function()
     SetTimeout(500, function()
-        TriggerServerEvent('zd:server:checkSelfToggles')
+        requestSelfToggleCheck()
     end)
 end)
 
