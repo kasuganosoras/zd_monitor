@@ -1573,12 +1573,14 @@ function getMenuSpec(id) {
         }
       });
     }
-    items.push(
-      { icon: 'compass', label: '显示实时坐标 HUD', toggle: 'showCoords', run: () => toggleSelf('showCoords') },
-      { icon: 'moon', label: '夜视仪模式', toggle: 'nightVision', run: () => toggleSelf('nightVision') },
-      { icon: 'flame', label: '热成像模式', toggle: 'thermalVision', run: () => toggleSelf('thermalVision') },
-      { icon: 'sliders', label: '右侧显示菜单', toggle: 'menuRight', run: () => toggleSelf('menuRight') }
-    );
+    if (hasPerm('players:edit')) {
+      items.push(
+        { icon: 'compass', label: '显示实时坐标 HUD', toggle: 'showCoords', run: () => toggleSelf('showCoords') },
+        { icon: 'moon', label: '夜视仪模式', toggle: 'nightVision', run: () => toggleSelf('nightVision') },
+        { icon: 'flame', label: '热成像模式', toggle: 'thermalVision', run: () => toggleSelf('thermalVision') },
+        { icon: 'sliders', label: '右侧显示菜单', toggle: 'menuRight', run: () => toggleSelf('menuRight') }
+      );
+    }
     return {
       breadcrumb: '主菜单 › 其他功能选项',
       items

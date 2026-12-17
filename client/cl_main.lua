@@ -329,7 +329,7 @@ end
 RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
     adminAccess = allowed == true
     menuPerms = type(perms) == 'table' and perms or {}
-    if not allowed then
+    if not allowed or not hasPermission('players:edit') then
         if IsNoClipEnabled() then SetNoClipEnabled(false) end
         local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
         noclip = false

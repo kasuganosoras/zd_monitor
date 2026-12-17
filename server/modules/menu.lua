@@ -299,7 +299,8 @@ end)
 RegisterNetEvent('zd:server:checkSelfToggles', function()
     local src = source
     checkAdminAccess(src, function(allowed, perms)
-        TriggerClientEvent('zd:client:applySavedToggles', src, allowed == true, perms or {})
+        local canSelf = (allowed == true) and hasPermission(perms, 'players:edit')
+        TriggerClientEvent('zd:client:applySavedToggles', src, canSelf, perms or {})
     end)
 end)
 
@@ -313,8 +314,8 @@ end)
 
 RegisterNetEvent('zd:server:selfHeal', function()
     local src = source
-    checkAdminAccess(src, function(allowed)
-        if not allowed then return end
+    checkAdminAccess(src, function(allowed, perms)
+        if not allowed or not hasPermission(perms, 'players:edit') then return end
         ZDM.lib.reviveOrHealTarget(src)
         if ZDM.txCompat and ZDM.txCompat.emit then
             local adminName = GetPlayerName(src) or 'Admin'
