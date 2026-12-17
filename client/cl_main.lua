@@ -509,7 +509,7 @@ RegisterNUICallback('ackWarn', function(_, cb)
 end)
 
 RegisterNUICallback('refreshPlayers', function(_, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:view') then cb({ ok = false, error = 'forbidden' }) return end
     TriggerServerEvent('zd:server:refreshPlayers')
     cb('ok')
 end)
@@ -554,7 +554,7 @@ if noclipKeybind ~= '' then
 end
 
 RegisterNUICallback('selfAction', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local act = data.action
     local ped = PlayerPedId()
     local inVehOverride = nil
@@ -1093,7 +1093,7 @@ local function collectVehicleModInfo(veh)
 end
 
 RegisterNUICallback('getVehicleModInfo', function(_, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1305,12 +1305,12 @@ local function buildSavedVehiclesList()
 end
 
 RegisterNUICallback('getSavedVehicles', function(_, cb)
-    if not adminAccess then cb({ ok = false, vehicles = {} }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, vehicles = {} }) return end
     cb({ vehicles = buildSavedVehiclesList() })
 end)
 
 RegisterNUICallback('saveCurrentVehicle', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1327,7 +1327,7 @@ RegisterNUICallback('saveCurrentVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('spawnSavedVehicle', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local list = loadSavedVehicles()
     local target = nil
@@ -1372,7 +1372,7 @@ RegisterNUICallback('spawnSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('renameSavedVehicle', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local newName = tostring(data and data.name or ''):gsub('^%s+', ''):gsub('%s+$', '')
     if newName == '' then
@@ -1392,7 +1392,7 @@ RegisterNUICallback('renameSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('deleteSavedVehicle', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local list = loadSavedVehicles()
     local nextList = {}
@@ -1407,7 +1407,7 @@ RegisterNUICallback('deleteSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('vehModAction', function(data, cb)
-    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1523,7 +1523,7 @@ RegisterNUICallback('playerAction', function(data, cb)
 end)
 
 RegisterNUICallback('copyPlayerCoords', function(data, cb)
-    if not adminAccess then cb('forbidden') return end
+    if not adminAccess or not hasPermission('players:view') then cb('forbidden') return end
     TriggerServerEvent('zd:server:getPlayerCoords', data and data.targetId, data and data.withHeading == true)
     cb('ok')
 end)

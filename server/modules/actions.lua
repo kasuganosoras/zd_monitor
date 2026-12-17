@@ -96,8 +96,52 @@ local function findOnlineSource(identifier, hintId)
     return nil
 end
 
+local PLAYER_ALLOWED_ACTIONS = {
+    kick = true,
+    warn = true,
+    give_item = true,
+    take_item = true,
+    give_money = true,
+    take_money = true,
+    give_account = true,
+    take_account = true,
+    set_status = true,
+    add_status = true,
+    remove_status = true,
+    skip_wechat = true,
+    clear_wechat = true,
+    skip_tut = true,
+    force_tut = true,
+    reset_tut = true,
+    teleport_coords = true,
+    teleport_player = true,
+    revive = true,
+    heal = true,
+    armor = true,
+    kill = true,
+    freeze = true,
+    unfreeze = true,
+    godmode = true,
+    ungodmode = true,
+    screenshot = true,
+    repair_vehicle = true,
+    explode_vehicle = true,
+    delete_vehicle = true,
+    notify = true,
+    sync_player = true,
+    sync_inventory = true,
+    get_inventory = true,
+}
+
+local function isSafeCommandArg(s)
+    return type(s) == 'string' and s ~= '' and s:match('^[A-Za-z0-9_:%.-]+$') ~= nil
+end
+
 function ZDM.actions.handle(reqId, data)
     local action = tostring(data and data.action or '')
+    if data and data._player_only == true and not PLAYER_ALLOWED_ACTIONS[action] then
+        return replyAction(reqId, false, '禁止通过玩家动作入口执行该操作: ' .. action)
+    end
     local identifier = tostring(data and data.identifier or '')
     local src = findOnlineSource(identifier, data and (data.server_id or data.source))
     local core = getCore()
@@ -256,11 +300,11 @@ function ZDM.actions.handle(reqId, data)
         end
         return replyAction(reqId, true, '已切换天气为 ' .. weather)
     elseif action == 'skip_wechat' then
-        if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
+        if not isSafeCommandArg(identifier) then return replyAction(reqId, false, '无效的玩家识别码') end
         ExecuteCommand('skipbind ' .. identifier)
         return replyAction(reqId, true, '已跳过微信绑定')
     elseif action == 'clear_wechat' then
-        if identifier == '' then return replyAction(reqId, false, '缺少玩家识别码') end
+        if not isSafeCommandArg(identifier) then return replyAction(reqId, false, '无效的玩家识别码') end
         ExecuteCommand('clearbind ' .. identifier)
         return replyAction(reqId, true, '已清除微信绑定')
     elseif action == 'get_jobs' then
