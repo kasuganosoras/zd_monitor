@@ -2738,6 +2738,9 @@ document.addEventListener('keydown', (e) => {
     if (d.type === 'ticketOpen') {
       overlay.classList.remove('hidden');
       switchView('list');
+    } else if (d.type === 'ticketForceClose') {
+      overlay.classList.add('hidden');
+      switchView('list');
     } else if (d.type === 'ticketList') {
       if (d.ok) renderList(d.items || [], Number(d.page || 1) > 1, d.page, d.total, d.page_size);
       else renderList([], false, 1, 0, 20);

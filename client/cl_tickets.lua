@@ -167,6 +167,15 @@ RegisterNetEvent('zd:client:openTicketUI', function()
     openTicketUI()
 end)
 
+RegisterNetEvent('zd:client:ticketEnabledChanged', function(enabled)
+    ticketEnabled = enabled == true
+    if not ticketEnabled and ticketOpen then
+        ticketOpen = false
+        SetNuiFocus(false, false)
+        SendNUIMessage({ type = 'ticketForceClose' })
+    end
+end)
+
 if ticketKeybind ~= '' then
     RegisterKeyMapping(ticketCommand, '打开 ZDAdmin 支持工单', 'keyboard', ticketKeybind)
 end

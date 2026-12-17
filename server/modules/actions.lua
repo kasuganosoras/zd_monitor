@@ -401,6 +401,11 @@ function ZDM.actions.handle(reqId, data)
             ZDM.setCheckJoinPolicy(data and data.fail_closed, data and data.timeout_ms)
         end
         return replyAction(reqId, true, 'ok')
+    elseif action == 'set_ticket_enabled' then
+        local enabled = data and (data.enabled == true or data.enabled == 'true') or false
+        pcall(SetConvar, 'zdAdmin-ticketEnabled', enabled and 'true' or 'false')
+        TriggerClientEvent('zd:client:ticketEnabledChanged', -1, enabled)
+        return replyAction(reqId, true, 'ok')
     elseif action == 'set_chat_adapter' then
         if ZDM.applyChatAdapterConfig then
             ZDM.applyChatAdapterConfig(data and data.config)
