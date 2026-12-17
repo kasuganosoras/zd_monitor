@@ -531,10 +531,12 @@ function getMenuSpec(id) {
     if (hasPerm('players:view')) {
       items.push({ icon: 'users', label: '在线玩家列表', rightText: `${cachedPlayers.length} 人`, arrow: true, run: () => pushMenu('players') });
     }
-    items.push(
-      { icon: 'user', label: '玩家相关选项', arrow: true, run: () => pushMenu('playerOpts') },
-      { icon: 'car', label: '载具相关选项', arrow: true, run: async () => { await refreshVehModInfo(); menuState.inVehicle = vehInVehicle; pushMenu('vehicleOpts'); } }
-    );
+    if (hasPerm('players:edit')) {
+      items.push(
+        { icon: 'user', label: '玩家相关选项', arrow: true, run: () => pushMenu('playerOpts') },
+        { icon: 'car', label: '载具相关选项', arrow: true, run: async () => { await refreshVehModInfo(); menuState.inVehicle = vehInVehicle; pushMenu('vehicleOpts'); } }
+      );
+    }
     if (menuCaps.time && hasPerm('settings:edit')) {
       items.push({ icon: 'cloud', label: '世界环境选项', arrow: true, run: () => pushMenu('worldTime') });
     }
@@ -646,10 +648,14 @@ function getMenuSpec(id) {
     if ((menuCaps.wechat || menuCaps.welcome || menuCaps.status) && hasPerm('players:edit')) {
       items.push({ icon: 'sparkles', label: '框架扩展功能', arrow: true, wide: 'menu', menu: 'playerExt', run: () => pushMenu('playerExt') });
     }
+    if (hasPerm(['players:ban', 'players:warn'])) {
+      items.push({ icon: 'alert', label: '发送管理员警告 (Warn)', arrow: true, danger: true, run: () => exec('warn', `警告玩家 ${p.name}`) });
+    }
+    if (hasPerm('players:kick')) {
+      items.push({ icon: 'logOut', label: '踢出服务器 (Kick)', arrow: true, danger: true, run: () => exec('kick', `踢出玩家 ${p.name}`) });
+    }
     if (hasPerm('players:ban')) {
       items.push(
-        { icon: 'alert', label: '发送管理员警告 (Warn)', arrow: true, danger: true, run: () => exec('warn', `警告玩家 ${p.name}`) },
-        { icon: 'logOut', label: '踢出服务器 (Kick)', arrow: true, danger: true, run: () => exec('kick', `踢出玩家 ${p.name}`) },
         {
           icon: 'ban',
           label: '临时封禁玩家 (Temp Ban)',
