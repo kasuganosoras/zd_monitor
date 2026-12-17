@@ -426,6 +426,16 @@ local function readPlayerStatuses(id, xp, qbp)
     return nil
 end
 
+-- 玩家名按字节做百分号编码后再放入 JSON。
+-- CfxLua/不同 JSON 实现对非 ASCII 字符串的处理不一致时，编码结果只剩 ASCII，
+-- 面板侧解码即可无损还原 UTF-8 名字；旧的 name 字段继续保留兼容。
+local function encodeNameForTransport(value)
+    local text = tostring(value or '')
+    return (text:gsub('[^A-Za-z0-9_%.~%-]', function(ch)
+        return string.format('%%%02X', string.byte(ch))
+    end))
+end
+
 local function collectPlayers()
     local list = {}
     local esx = getESX()
@@ -547,6 +557,7 @@ local function collectPlayers()
         list[#list + 1] = {
             id = id,
             name = displayName,
+            name_encoded = encodeNameForTransport(displayName),
             identifier = ident,
             license = lic,
             identifiers = idents,
