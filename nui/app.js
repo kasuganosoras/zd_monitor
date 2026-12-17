@@ -2548,7 +2548,7 @@ document.addEventListener('keydown', (e) => {
       moreBtn.id = 'tk-list-more';
       moreBtn.type = 'button';
       moreBtn.textContent = '加载更多工单';
-      moreBtn.style.cssText = 'margin:12px auto 4px;display:block;padding:8px 18px;border-radius:9px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:inherit;cursor:pointer;font-size:13px;';
+      moreBtn.className = 'tk-btn-ghost tk-list-more';
       moreBtn.onclick = () => {
         moreBtn.disabled = true;
         moreBtn.textContent = '加载中...';

@@ -1724,6 +1724,7 @@ body {
 .tk-btn-ghost {
   padding: 6px 10px; border-radius: 8px; border: 1px solid #2a364a; background: #151c29; color: #cbd5e1; font-size: 11px; cursor: pointer;
 }
+.tk-list-more { align-self: center; margin: 4px 0 2px; padding: 8px 18px; }
 .tk-upload-lbl { display: inline-flex; align-items: center; }
 
 #ticket-overlay ::-webkit-scrollbar {
