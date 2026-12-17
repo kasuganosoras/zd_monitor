@@ -2284,6 +2284,9 @@ document.addEventListener('keydown', (e) => {
   let currentTicketId = 0;
   let newShots = [];
   let replyShots = [];
+  let ticketPage = 1;
+  let ticketTotal = 0;
+  let ticketPageSize = 20;
 
   const STATUS_TEXT = {
     open: '待受理',
@@ -2504,12 +2507,19 @@ document.addEventListener('keydown', (e) => {
     if (hintEl) hintEl.textContent = '提示：当前环境未能自动抓帧，可按 Win+Shift+S / PrintScreen 后直接在此 Ctrl+V 粘贴截图，或点击「选择图片」。';
   }
 
-  function renderList(items) {
+  function renderList(items, append = false, page = 1, total = 0, pageSize = 20) {
+    if (!append) {
+      listEl.innerHTML = '';
+      ticketPage = 1;
+    }
+    const previousMore = document.getElementById('tk-list-more');
+    if (previousMore) previousMore.remove();
     if (!items || !items.length) {
-      listEl.innerHTML = '<div class="tk-hint" style="padding:24px;text-align:center;">您暂未提交过任何支持工单，点击右上角「提交新工单」即可发起求助。</div>';
+      if (!append) {
+        listEl.innerHTML = '<div class="tk-hint" style="padding:24px;text-align:center;">您暂未提交过任何支持工单，点击右上角「提交新工单」即可发起求助。</div>';
+      }
       return;
     }
-    listEl.innerHTML = '';
     for (const t of items) {
       const card = document.createElement('div');
       card.className = 'tk-item';
@@ -2529,6 +2539,22 @@ document.addEventListener('keydown', (e) => {
         postNUI('ticketGetDetail', { ticket_id: t.id });
       };
       listEl.appendChild(card);
+    }
+    ticketPage = Number(page) || 1;
+    ticketTotal = Number(total) || 0;
+    ticketPageSize = Number(pageSize) || 20;
+    if (ticketPage * ticketPageSize < ticketTotal) {
+      const moreBtn = document.createElement('button');
+      moreBtn.id = 'tk-list-more';
+      moreBtn.type = 'button';
+      moreBtn.textContent = '加载更多工单';
+      moreBtn.style.cssText = 'margin:12px auto 4px;display:block;padding:8px 18px;border-radius:9px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:inherit;cursor:pointer;font-size:13px;';
+      moreBtn.onclick = () => {
+        moreBtn.disabled = true;
+        moreBtn.textContent = '加载中...';
+        postNUI('ticketRefreshList', { page: ticketPage + 1 });
+      };
+      listEl.appendChild(moreBtn);
     }
   }
 
@@ -2713,7 +2739,8 @@ document.addEventListener('keydown', (e) => {
       overlay.classList.remove('hidden');
       switchView('list');
     } else if (d.type === 'ticketList') {
-      renderList(d.items || []);
+      if (d.ok) renderList(d.items || [], Number(d.page || 1) > 1, d.page, d.total, d.page_size);
+      else renderList([], false, 1, 0, 20);
     } else if (d.type === 'ticketDetail') {
       if (d.ok && d.data) renderDetail(d.data);
     } else if (d.type === 'ticketCreateResult') {

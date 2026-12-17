@@ -22,16 +22,19 @@ local function isTicketEnabled()
     return GetConvar('zdAdmin-ticketEnabled', 'true') ~= 'false'
 end
 
-RegisterNetEvent('zd:server:ticketList', function()
+RegisterNetEvent('zd:server:ticketList', function(page)
     local src = source
     if not isTicketEnabled() then
-        TriggerClientEvent('zd:client:ticketList', src, false, {})
+        TriggerClientEvent('zd:client:ticketList', src, false, {}, 1, 0, 20)
         return
     end
     local license, idents = resolvePlayerIdents(src)
+    local pageNum = math.max(1, math.floor(tonumber(page) or 1))
     ZDM.post('/tickets/list', {
         license = license,
-        identifiers = idents
+        identifiers = idents,
+        page = pageNum,
+        page_size = 20
     }, function(code, body)
         local data = {}
         if code == 200 and body then
@@ -40,7 +43,8 @@ RegisterNetEvent('zd:server:ticketList', function()
                 data = parsed
             end
         end
-        TriggerClientEvent('zd:client:ticketList', src, code == 200, data.items or {})
+        TriggerClientEvent('zd:client:ticketList', src, code == 200, data.items or {},
+            tonumber(data.page) or pageNum, tonumber(data.total) or 0, tonumber(data.page_size) or 20)
     end)
 end)
 

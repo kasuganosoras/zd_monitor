@@ -156,7 +156,7 @@ local function openTicketUI()
         type = 'ticketOpen',
         snapshot = collectClientSnapshot()
     })
-    TriggerServerEvent('zd:server:ticketList')
+    TriggerServerEvent('zd:server:ticketList', 1)
 end
 
 RegisterCommand(ticketCommand, function()
@@ -183,8 +183,9 @@ RegisterNUICallback('ticketClose', function(_, cb)
     cb('ok')
 end)
 
-RegisterNUICallback('ticketRefreshList', function(_, cb)
-    TriggerServerEvent('zd:server:ticketList')
+RegisterNUICallback('ticketRefreshList', function(data, cb)
+    local page = tonumber(data and data.page) or 1
+    TriggerServerEvent('zd:server:ticketList', page)
     cb('ok')
 end)
 
@@ -205,8 +206,15 @@ RegisterNUICallback('ticketReply', function(data, cb)
     cb('ok')
 end)
 
-RegisterNetEvent('zd:client:ticketList', function(ok, items)
-    SendNUIMessage({ type = 'ticketList', ok = ok, items = items or {} })
+RegisterNetEvent('zd:client:ticketList', function(ok, items, page, total, pageSize)
+    SendNUIMessage({
+        type = 'ticketList',
+        ok = ok,
+        items = items or {},
+        page = page or 1,
+        total = total or 0,
+        page_size = pageSize or 20
+    })
 end)
 
 RegisterNetEvent('zd:client:ticketDetail', function(ok, data)
