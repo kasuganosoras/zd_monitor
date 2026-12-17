@@ -53,8 +53,10 @@ ZDM = {
     actions = {},     -- 面板动作派发（actions.lua 实现）
     state = {
         frozenPlayers = {},
+        frozenLicenses = {},
         godmodePlayers = {},
         mutedPlayers = {},
+        mutedLicenses = {},
         globalMuted = false,
         globalFrozen = false,
         checkJoinPolicy = {
@@ -75,11 +77,7 @@ function ZDM.setCheckJoinPolicy(failClosed, timeoutMs)
     pcall(SetConvar, 'zd_check_join_timeout_ms', tostring(t))
 end
 
-RegisterNetEvent('zd:server:syncGodmode', function(enabled)
-    local src = source
-    if not src or src <= 0 then return end
-    ZDM.state.godmodePlayers[tostring(src)] = (enabled == true) or nil
-end)
+-- 不再信任客户端上报的 zd:server:syncGodmode 布尔值；无敌状态仅由服务端管理动作维护
 
 AddEventHandler('playerDropped', function()
     local src = source
@@ -274,10 +272,13 @@ ZDM.fw.getCore = getCore
 -- 在线数据采集
 --------------------------------------------------------------------------------
 
-local function normStatusPct(val)
+local function normStatusPct(val, maxVal)
     local n = tonumber(val)
     if not n then return nil end
-    if n > 100 then
+    local m = tonumber(maxVal)
+    if m and m > 0 then
+        n = (n / m) * 100.0
+    elseif n > 100 then
         n = n / 10000.0
     end
     if n < 0 then n = 0 elseif n > 100 then n = 100 end
@@ -301,28 +302,34 @@ local function readPlayerStatuses(id, xp, qbp)
         pcall(function()
             TriggerEvent('esx_status:getStatus', id, 'hunger', function(s)
                 if s then
-                    if type(s.getPercent) == 'function' then
+                    if type(s.percent) == 'number' then
+                        hunger = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
                         hunger = normStatusPct(s.getPercent())
                     elseif s.val ~= nil then
-                        hunger = normStatusPct(s.val)
+                        hunger = normStatusPct(s.val, s.max)
                     end
                 end
             end)
             TriggerEvent('esx_status:getStatus', id, 'thirst', function(s)
                 if s then
-                    if type(s.getPercent) == 'function' then
+                    if type(s.percent) == 'number' then
+                        thirst = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
                         thirst = normStatusPct(s.getPercent())
                     elseif s.val ~= nil then
-                        thirst = normStatusPct(s.val)
+                        thirst = normStatusPct(s.val, s.max)
                     end
                 end
             end)
             TriggerEvent('esx_status:getStatus', id, 'stress', function(s)
                 if s then
-                    if type(s.getPercent) == 'function' then
+                    if type(s.percent) == 'number' then
+                        stress = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
                         stress = normStatusPct(s.getPercent())
                     elseif s.val ~= nil then
-                        stress = normStatusPct(s.val)
+                        stress = normStatusPct(s.val, s.max)
                     end
                 end
             end)
@@ -631,6 +638,14 @@ RegisterNetEvent('zd:server:clientReady', function()
     st.graceUntil = now + HB_GRACE_JOIN_SEC
     clientHeartbeats[src] = st
     sendHbChallenge(src, st, now)
+    local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
+    if lic ~= '' and ZDM.state.mutedLicenses[lic] then
+        ZDM.state.mutedPlayers[tostring(src)] = true
+    end
+    if ZDM.state.globalFrozen or (lic ~= '' and ZDM.state.frozenLicenses[lic]) then
+        ZDM.state.frozenPlayers[tostring(src)] = true
+        TriggerClientEvent('zd_monitor:clientAction', src, 'freeze')
+    end
 end)
 
 RegisterNetEvent('zd:server:clientHeartbeat', function(data)

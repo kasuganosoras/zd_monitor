@@ -566,7 +566,6 @@ RegisterNUICallback('selfAction', function(data, cb)
         SetEntityInvincible(ped, godmode or noclip)
         SetPlayerInvincible(PlayerId(), godmode or noclip)
         SetEntityProofs(ped, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip)
-        TriggerServerEvent('zd:server:syncGodmode', godmode)
         notify('神仙模式: ' .. (godmode and '开启' or '关闭'))
     elseif act == 'superjump' then
         superjump = not superjump
@@ -1559,8 +1558,25 @@ RegisterNetEvent('zd:client:armour', function()
     SetPedArmour(ped, 100)
 end)
 
+local isFrozen = false
+
 RegisterNetEvent('zd:client:freeze', function(state)
-    FreezeEntityPosition(PlayerPedId(), state)
+    isFrozen = (state == true)
+    FreezeEntityPosition(PlayerPedId(), isFrozen)
+end)
+
+CreateThread(function()
+    while true do
+        if isFrozen then
+            local ped = PlayerPedId()
+            if ped ~= 0 and DoesEntityExist(ped) then
+                FreezeEntityPosition(ped, true)
+            end
+            Wait(500)
+        else
+            Wait(1500)
+        end
+    end
 end)
 
 RegisterNetEvent('zd:client:clearArea', function(x, y, z, radius)
@@ -1921,8 +1937,10 @@ RegisterNetEvent('zd_monitor:clientAction', function(action, data)
             DeleteVehicle(veh)
         end
     elseif action == 'freeze' then
+        isFrozen = true
         FreezeEntityPosition(ped, true)
     elseif action == 'unfreeze' then
+        isFrozen = false
         FreezeEntityPosition(ped, false)
     elseif action == 'godmode' then
         godmode = true

@@ -1002,8 +1002,15 @@ function ZDM.actions.handle(reqId, data)
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         return replyAction(reqId, true, ('已更新状态 %s'):format(statusType))
     elseif action == 'kill' or action == 'repair_vehicle' or action == 'explode_vehicle' or action == 'freeze' or action == 'unfreeze' or action == 'delete_vehicle' or action == 'godmode' or action == 'ungodmode' then
+        local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
         if action == 'freeze' or action == 'unfreeze' then
-            ZDM.state.frozenPlayers[tostring(src)] = (action == 'freeze') or nil
+            local isFreeze = (action == 'freeze')
+            ZDM.state.frozenPlayers[tostring(src)] = isFreeze or nil
+            if lic ~= '' then
+                ZDM.state.frozenLicenses[lic] = isFreeze or nil
+            end
+        elseif action == 'godmode' or action == 'ungodmode' then
+            ZDM.state.godmodePlayers[tostring(src)] = (action == 'godmode') or nil
         end
         TriggerClientEvent('zd_monitor:clientAction', src, action, data)
         return replyAction(reqId, true, '已下发执行指令: ' .. action)
@@ -1057,6 +1064,10 @@ function ZDM.actions.handle(reqId, data)
         end
         local isMute = (action == 'mute')
         ZDM.state.mutedPlayers[tostring(src)] = isMute or nil
+        local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
+        if lic ~= '' then
+            ZDM.state.mutedLicenses[lic] = isMute or nil
+        end
         if ZDM.lib and ZDM.lib.notify then
             ZDM.lib.notify(src, isMute and '管理员已对您开启禁言' or '管理员已解除您的禁言', isMute and 'warning' or 'success')
         end

@@ -487,9 +487,21 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 TriggerClientEvent('zd:client:notify', src, '发车失败：面板未响应（' .. tostring(code) .. '）')
             end)
         elseif action == 'freeze' then
-            STATE.frozenPlayers[tid] = not STATE.frozenPlayers[tid]
-            TriggerClientEvent('zd:client:freeze', tid, STATE.frozenPlayers[tid])
-            TriggerClientEvent('zd:client:notify', src, STATE.frozenPlayers[tid] and '已冻结目标玩家' or '已解除冻结')
+            local nextFrozen = not STATE.frozenPlayers[tid]
+            STATE.frozenPlayers[tid] = nextFrozen or nil
+            STATE.frozenPlayers[tostring(tid)] = nextFrozen or nil
+            local lic = GetPlayerIdentifierByType(tid, 'license') or ''
+            if lic ~= '' then
+                STATE.frozenLicenses[lic] = nextFrozen or nil
+            end
+            TriggerClientEvent('zd_monitor:clientAction', tid, nextFrozen and 'freeze' or 'unfreeze')
+            ZDM.post('/player-action', {
+                action = nextFrozen and 'freeze' or 'unfreeze',
+                license = lic,
+                player_name = GetPlayerName(tid) or ('Player_' .. tostring(tid)),
+                admin = adminName
+            })
+            TriggerClientEvent('zd:client:notify', src, nextFrozen and '已冻结目标玩家' or '已解除冻结')
         elseif action == 'spectate' then
             if tid == src then
                 TriggerClientEvent('zd:client:notify', src, '不能观战自己')
@@ -605,6 +617,14 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             payload.author = adminName
             payload.admin = adminName
             ZDM.dispatchAction(function(ok, msg)
+                if ok and (action == 'godmode' or action == 'ungodmode' or action == 'mute' or action == 'unmute' or action == 'unfreeze') then
+                    ZDM.post('/player-action', {
+                        action = action,
+                        license = payload.identifier,
+                        player_name = GetPlayerName(tid) or ('Player_' .. tostring(tid)),
+                        admin = adminName
+                    })
+                end
                 if msg and msg ~= '' then
                     TriggerClientEvent('zd:client:notify', src, msg)
                 elseif not ok then
