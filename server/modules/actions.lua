@@ -1037,6 +1037,10 @@ function ZDM.actions.handle(reqId, data)
             ZDM.state.frozenPlayers[tostring(src)] = isFreeze or nil
             if lic ~= '' then
                 ZDM.state.frozenLicenses[lic] = isFreeze or nil
+                if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+            end
+            if not isFreeze and next(ZDM.state.frozenPlayers) == nil then
+                ZDM.state.globalFrozen = false
             end
         elseif action == 'godmode' or action == 'ungodmode' then
             ZDM.state.godmodePlayers[tostring(src)] = (action == 'godmode') or nil

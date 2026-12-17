@@ -1947,14 +1947,12 @@ RegisterNetEvent('zd_monitor:clientAction', function(action, data)
         SetEntityInvincible(ped, true)
         SetPlayerInvincible(PlayerId(), true)
         SetEntityProofs(ped, true, true, true, true, true, true, true, true)
-        TriggerServerEvent('zd:server:syncGodmode', true)
         notify('管理员已为您开启无敌模式')
     elseif action == 'ungodmode' then
         godmode = false
         SetEntityInvincible(ped, noclip)
         SetPlayerInvincible(PlayerId(), noclip)
         SetEntityProofs(ped, noclip, noclip, noclip, noclip, noclip, noclip, noclip, noclip)
-        TriggerServerEvent('zd:server:syncGodmode', false)
         notify('管理员已为您关闭无敌模式')
     end
 end)

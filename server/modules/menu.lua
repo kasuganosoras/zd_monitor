@@ -483,12 +483,16 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 TriggerClientEvent('zd:client:notify', src, '发车失败：面板未响应（' .. tostring(code) .. '）')
             end)
         elseif action == 'freeze' then
-            local nextFrozen = not STATE.frozenPlayers[tid]
-            STATE.frozenPlayers[tid] = nextFrozen or nil
-            STATE.frozenPlayers[tostring(tid)] = nextFrozen or nil
+            local key = tostring(tid)
+            local nextFrozen = not STATE.frozenPlayers[key]
+            STATE.frozenPlayers[key] = nextFrozen or nil
             local lic = GetPlayerIdentifierByType(tid, 'license') or ''
             if lic ~= '' then
                 STATE.frozenLicenses[lic] = nextFrozen or nil
+                if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+            end
+            if not nextFrozen and next(STATE.frozenPlayers) == nil then
+                STATE.globalFrozen = false
             end
             TriggerClientEvent('zd_monitor:clientAction', tid, nextFrozen and 'freeze' or 'unfreeze')
             ZDM.post('/player-action', {

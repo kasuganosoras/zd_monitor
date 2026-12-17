@@ -63,6 +63,22 @@ ZDM = {
     },
 }
 
+function ZDM.saveFrozenLicenses()
+    if SetResourceKvp then
+        pcall(SetResourceKvp, 'zd_frozen_licenses', json.encode(ZDM.state.frozenLicenses or {}))
+    end
+end
+
+if GetResourceKvpString then
+    local okK, rawK = pcall(GetResourceKvpString, 'zd_frozen_licenses')
+    if okK and type(rawK) == 'string' and rawK ~= '' then
+        local okD, dec = pcall(json.decode, rawK)
+        if okD and type(dec) == 'table' then
+            ZDM.state.frozenLicenses = dec
+        end
+    end
+end
+
 function ZDM.setCheckJoinPolicy(failClosed, timeoutMs)
     local fc = (failClosed == true or tostring(failClosed) == 'true')
     local t = math.floor(tonumber(timeoutMs) or 5000)
