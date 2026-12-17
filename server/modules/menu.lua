@@ -41,8 +41,6 @@ local PLAYERS_PERMS = {
     unfreeze = 'players:edit',
     godmode = 'players:edit',
     ungodmode = 'players:edit',
-    mute = 'players:edit',
-    unmute = 'players:edit',
     repair_vehicle = 'players:edit',
     explode_vehicle = 'players:edit',
     delete_vehicle = 'players:edit',
@@ -69,8 +67,6 @@ local MENU_DISPATCH_ACTIONS = {
     unfreeze = true,
     godmode = true,
     ungodmode = true,
-    mute = true,
-    unmute = true,
     repair_vehicle = true,
     explode_vehicle = true,
     delete_vehicle = true,
@@ -617,7 +613,7 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             payload.author = adminName
             payload.admin = adminName
             ZDM.dispatchAction(function(ok, msg)
-                if ok and (action == 'godmode' or action == 'ungodmode' or action == 'mute' or action == 'unmute' or action == 'unfreeze') then
+                if ok and (action == 'godmode' or action == 'ungodmode' or action == 'unfreeze') then
                     ZDM.post('/player-action', {
                         action = action,
                         license = payload.identifier,

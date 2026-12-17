@@ -364,14 +364,11 @@ function ZDM.actions.handle(reqId, data)
         return replyAction(reqId, true, 'ok')
     elseif action == 'get_server_action_caps' then
         local caps = (ZDM.lib and ZDM.lib.menuCapabilities and ZDM.lib.menuCapabilities()) or {}
-        local chatMute = (ZDM.lib and ZDM.lib.isChatMuteSupported and ZDM.lib.isChatMuteSupported()) or false
         return replyAction(reqId, true, json.encode({
             weather = caps.weather == true,
             time = caps.time == true,
             weather_types = caps.weatherTypes or {},
             time_info = caps.timeInfo or {},
-            chat_mute = chatMute,
-            global_muted = ZDM.state.globalMuted == true,
             global_frozen = ZDM.state.globalFrozen == true,
         }))
     elseif action == 'announce_all' then
@@ -423,18 +420,6 @@ function ZDM.actions.handle(reqId, data)
             end
         end
         return replyAction(reqId, true, ('已%s %d 名在线玩家'):format(isFreeze and '冻结' or '解冻', cnt))
-    elseif action == 'mute_all' or action == 'unmute_all' then
-        local mute = (action == 'mute_all')
-        ZDM.state.globalMuted = mute
-        if ZDM.lib and ZDM.lib.notify then
-            for _, pid in ipairs(GetPlayers()) do
-                local tid = tonumber(pid)
-                if tid then
-                    pcall(ZDM.lib.notify, tid, mute and '管理员已开启全服禁言' or '管理员已解除全服禁言', mute and 'warning' or 'success')
-                end
-            end
-        end
-        return replyAction(reqId, true, mute and '已开启全服禁言' or '已解除全服禁言')
     elseif action == 'delete_all_vehicles' then
         local cnt = 0
         if GetAllVehicles then
@@ -1058,20 +1043,6 @@ function ZDM.actions.handle(reqId, data)
         end
         DropPlayer(src, reason)
         return replyAction(reqId, true, '已踢出该玩家')
-    elseif action == 'mute' or action == 'unmute' then
-        if not src then
-            return replyAction(reqId, false, '玩家当前不在线')
-        end
-        local isMute = (action == 'mute')
-        ZDM.state.mutedPlayers[tostring(src)] = isMute or nil
-        local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
-        if lic ~= '' then
-            ZDM.state.mutedLicenses[lic] = isMute or nil
-        end
-        if ZDM.lib and ZDM.lib.notify then
-            ZDM.lib.notify(src, isMute and '管理员已对您开启禁言' or '管理员已解除您的禁言', isMute and 'warning' or 'success')
-        end
-        return replyAction(reqId, true, isMute and '已禁言该玩家' or '已解除该玩家禁言')
     end
 
     -- 交给其它资源通过 exports.zd_monitor:RegisterAction 注册的处理器

@@ -55,9 +55,6 @@ ZDM = {
         frozenPlayers = {},
         frozenLicenses = {},
         godmodePlayers = {},
-        mutedPlayers = {},
-        mutedLicenses = {},
-        globalMuted = false,
         globalFrozen = false,
         checkJoinPolicy = {
             failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
@@ -83,7 +80,6 @@ AddEventHandler('playerDropped', function()
     local src = source
     if src then
         ZDM.state.godmodePlayers[tostring(src)] = nil
-        ZDM.state.mutedPlayers[tostring(src)] = nil
         ZDM.state.frozenPlayers[tostring(src)] = nil
     end
 end)
@@ -502,7 +498,6 @@ local function collectPlayers()
             ping = GetPlayerPing(id),
             routing_bucket = routingBucket,
             invincible = invincible,
-            muted = ZDM.state.mutedPlayers[tostring(id)] == true,
             frozen = (ZDM.state.frozenPlayers[tostring(id)] == true) or (ZDM.state.frozenPlayers[id] == true),
             inVehicle = veh ~= 0,
             in_vehicle = veh ~= 0,
@@ -639,9 +634,6 @@ RegisterNetEvent('zd:server:clientReady', function()
     clientHeartbeats[src] = st
     sendHbChallenge(src, st, now)
     local lic = GetPlayerIdentifierByType and (GetPlayerIdentifierByType(src, 'license') or '') or ''
-    if lic ~= '' and ZDM.state.mutedLicenses[lic] then
-        ZDM.state.mutedPlayers[tostring(src)] = true
-    end
     if ZDM.state.globalFrozen or (lic ~= '' and ZDM.state.frozenLicenses[lic]) then
         ZDM.state.frozenPlayers[tostring(src)] = true
         TriggerClientEvent('zd_monitor:clientAction', src, 'freeze')

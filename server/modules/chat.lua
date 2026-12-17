@@ -55,51 +55,6 @@ local function extractByPath(args, pathStr)
     return cur
 end
 
-local function checkGlobalMuted(src)
-    local sid = tonumber(src) or 0
-    if sid <= 0 then return false end
-    if ZDM.state.globalMuted then
-        CancelEvent()
-        if ZDM.lib and ZDM.lib.notify then
-            ZDM.lib.notify(sid, '当前处于全服禁言状态，暂无法发送聊天消息', 'warning')
-        end
-        return true
-    end
-    if ZDM.state.mutedPlayers and ZDM.state.mutedPlayers[tostring(sid)] then
-        CancelEvent()
-        if ZDM.lib and ZDM.lib.notify then
-            ZDM.lib.notify(sid, '您已被管理员禁言，暂无法发送聊天消息', 'warning')
-        end
-        return true
-    end
-    return false
-end
-
-function ZDM.lib.isChatMuteSupported()
-    if not ZDM.enabled then return false end
-    local cfg = ZDM.state and ZDM.state.chatAdapter
-    if type(cfg) == 'table' and cfg.enabled and tostring(cfg.capture_event or '') ~= '' then
-        return true
-    end
-    for _, res in ipairs({ 'ice_chatV2', 'ice_chat', 'zerodream_chats', 'chat' }) do
-        if GetResourceState(res) == 'started' then
-            return true
-        end
-    end
-    return false
-end
-
--- 确保 zd_monitor 的聊天拦截事件处理器先于聊天资源注册，避免 CancelEvent 失效
-CreateThread(function()
-    Wait(1500)
-    if not ZDM.enabled then return end
-    for _, res in ipairs({ 'chat', 'ice_chatV2', 'ice_chat', 'zerodream_chats' }) do
-        if GetResourceState(res) == 'started' then
-            ExecuteCommand('restart ' .. res)
-        end
-    end
-end)
-
 function ZDM.applyChatAdapterConfig(cfg)
     if type(cfg) ~= 'table' then
         ZDM.state.chatAdapter = nil
@@ -111,7 +66,6 @@ function ZDM.applyChatAdapterConfig(cfg)
         registeredCaptureEvents[evName] = true
         RegisterNetEvent(evName, function(...)
             local src = tonumber(source) or 0
-            if checkGlobalMuted(src) then return end
             local activeCfg = ZDM.state.chatAdapter
             if not activeCfg or not activeCfg.enabled or activeCfg.capture_event ~= evName then
                 return
@@ -150,27 +104,23 @@ exports('ReportChatProbe', reportChatProbeToPanel)
 -- 默认内置兼容事件
 AddEventHandler('chatMessage', function(sourceId, author, text)
     local sid = tonumber(sourceId) or tonumber(source) or 0
-    if checkGlobalMuted(sid) then return end
     emitInGameChat(sid, author, text)
 end)
 
 AddEventHandler('_chat:messageEntered', function(author, _color, text)
     local sid = tonumber(source) or 0
-    if checkGlobalMuted(sid) then return end
     emitInGameChat(sid, author, text)
 end)
 
 RegisterNetEvent('ice_chat:sendMessage', function(text)
     local src = tonumber(source) or 0
     if src <= 0 then return end
-    if checkGlobalMuted(src) then return end
     emitInGameChat(src, GetPlayerName(src), text)
 end)
 
 RegisterNetEvent('zerodream_chats:sendChat', function(text)
     local src = tonumber(source) or 0
     if src <= 0 then return end
-    if checkGlobalMuted(src) then return end
     emitInGameChat(src, GetPlayerName(src), text)
 end)
 
