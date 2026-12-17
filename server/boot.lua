@@ -80,10 +80,6 @@ local function resolvePlayerLicense(src)
         local lic = GetPlayerIdentifierByType(src, 'license') or ''
         if lic ~= '' then return lic end
     end
-    if GetPlayerIdentifier then
-        local lic = GetPlayerIdentifier(src, 0) or ''
-        if lic ~= '' then return lic end
-    end
     if GetPlayerIdentifiers then
         for _, ident in ipairs(GetPlayerIdentifiers(src) or {}) do
             if type(ident) == 'string' and ident:sub(1, 8) == 'license:' then
