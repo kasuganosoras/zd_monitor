@@ -1114,6 +1114,9 @@ function ZDM.actions.handle(reqId, data)
         end
         return replyAction(reqId, true, '已向玩家发送警告')
     elseif action == 'kick' then
+        if not src or (GetPlayerName and not GetPlayerName(src)) then
+            return replyAction(reqId, false, '目标玩家不在线')
+        end
         local reason = tostring(data.reason or '您已被管理员踢出服务器')
         if ZDM.txCompat and ZDM.txCompat.emit and src then
             ZDM.txCompat.emit('playerKicked', {
