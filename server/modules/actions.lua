@@ -25,6 +25,32 @@ local function flushTxLogs()
     if fn then fn() end
 end
 
+-- 将各框架/背包资源的物品数据统一归一化为 { [物品名] = 数量 }
+-- 兼容：槽位索引表（ox_inventory / ESX 数组 -> { [slot] = { name, count } }）、
+-- 物品名表（{ bread = 5 } 或 { bread = { amount = 5 } }）。
+local function buildInventoryMap(inv)
+    local out = {}
+    if type(inv) ~= 'table' then return out end
+    for k, v in pairs(inv) do
+        local name, cnt
+        if type(v) == 'table' then
+            if type(v.name) == 'string' and v.name ~= '' then
+                name = v.name
+            elseif type(k) == 'string' and k ~= '' and tonumber(k) == nil then
+                name = k
+            end
+            cnt = tonumber(v.count or v.amount or v.Count or v.Amount) or 0
+        elseif type(k) == 'string' and k ~= '' and tonumber(k) == nil then
+            name = k
+            cnt = tonumber(v) or 0
+        end
+        if name and cnt > 0 then
+            out[name] = (out[name] or 0) + math.floor(cnt)
+        end
+    end
+    return out
+end
+
 local function doesSourceMatchIdentifier(src, identifier)
     if not src or not DoesPlayerExist(src) then return false end
     if not identifier or identifier == '' then return true end
@@ -674,80 +700,57 @@ function ZDM.actions.handle(reqId, data)
         end
         return replyAction(reqId, false, '游戏框架未就绪')
     elseif action == 'get_inventory' then
-        local invMap = {}
-        if core and core.Player and core.Player.GetData then
-            local okP, pdata = pcall(core.Player.GetData, src)
-            if okP and type(pdata) == 'table' and type(pdata.inventory) == 'table' then
-                for k, v in pairs(pdata.inventory) do
-                    local cnt = type(v) == 'table' and tonumber(v.amount or v.count) or tonumber(v) or 0
-                    if cnt > 0 then
-                        invMap[tostring(k)] = math.floor(cnt)
-                    end
-                end
-            end
-            return replyAction(reqId, true, json.encode(invMap))
-        elseif GetResourceState('ox_inventory') == 'started' then
-            pcall(function()
-                local oxItems = exports.ox_inventory:GetInventoryItems(src)
-                if type(oxItems) == 'table' then
-                    for _, item in pairs(oxItems) do
-                        if type(item) == 'table' and item.name then
-                            local cnt = tonumber(item.count or item.amount) or 0
-                            if cnt > 0 then
-                                local name = tostring(item.name)
-                                invMap[name] = (invMap[name] or 0) + math.floor(cnt)
-                            end
-                        end
-                    end
-                end
+        local invMap = nil
+        -- ox_inventory 是实际背包数据的拥有者，优先读取，避免被 zerodream_core 等桥接层
+        -- 返回的槽位索引表（键为 1/2/3 而不是物品名）覆盖。
+        if src and GetResourceState('ox_inventory') == 'started' then
+            local okOx, oxItems = pcall(function()
+                return exports.ox_inventory:GetInventoryItems(src)
             end)
-            return replyAction(reqId, true, json.encode(invMap))
-        elseif xp then
-            if xp.getInventory then
-                local okI, rawInv = pcall(xp.getInventory, true)
-                if not okI or type(rawInv) ~= 'table' then
-                    okI, rawInv = pcall(xp.getInventory)
-                end
-                if okI and type(rawInv) == 'table' then
-                    for k, v in pairs(rawInv) do
-                        if type(v) == 'table' and v.name then
-                            local cnt = tonumber(v.count or v.amount) or 0
-                            if cnt > 0 then
-                                invMap[tostring(v.name)] = math.floor(cnt)
-                            end
-                        elseif type(k) == 'string' then
-                            local cnt = tonumber(v) or 0
-                            if cnt > 0 then
-                                invMap[k] = math.floor(cnt)
-                            end
-                        end
-                    end
-                end
-                return replyAction(reqId, true, json.encode(invMap))
+            if okOx and type(oxItems) == 'table' then
+                invMap = buildInventoryMap(oxItems)
             end
+        end
+        if invMap == nil and core and core.Player and core.Player.GetData then
+            local okP, pdata = pcall(core.Player.GetData, src)
+            if okP and type(pdata) == 'table' then
+                local rawInv = type(pdata.inventory) == 'table' and pdata.inventory or pdata.items
+                if type(rawInv) == 'table' then
+                    invMap = buildInventoryMap(rawInv)
+                end
+            end
+        end
+        if invMap == nil and xp and xp.getInventory then
+            local okI, rawInv = pcall(xp.getInventory, true)
+            if not okI or type(rawInv) ~= 'table' then
+                okI, rawInv = pcall(xp.getInventory)
+            end
+            if okI and type(rawInv) == 'table' then
+                invMap = buildInventoryMap(rawInv)
+            end
+        end
+        if invMap == nil and qbp and qbp.PlayerData then
+            local rawInv = type(qbp.PlayerData.inventory) == 'table' and qbp.PlayerData.inventory or qbp.PlayerData.items
+            if type(rawInv) == 'table' then
+                invMap = buildInventoryMap(rawInv)
+            end
+        end
+        if invMap ~= nil then
+            return replyAction(reqId, true, json.encode(invMap))
         end
         return replyAction(reqId, false, '游戏框架未就绪')
     elseif action == 'sync_inventory' then
         local items = data.items or {}
-        if core and core.Player then
-            if core.Player.GetData then
-                local okP, pdata = pcall(core.Player.GetData, src)
-                if okP and type(pdata) == 'table' and type(pdata.inventory) == 'table' then
-                    for k in pairs(pdata.inventory) do
-                        if items[k] == nil or (tonumber(items[k]) or 0) <= 0 then
-                            core.Player.SetItem(src, tostring(k), 0, 'admin_panel_edit')
-                        end
-                    end
-                end
+        local oxPlayerInv = nil
+        if src and GetResourceState('ox_inventory') == 'started' then
+            local okInv, inv = pcall(function()
+                return exports.ox_inventory:GetInventory(src)
+            end)
+            if okInv and type(inv) == 'table' then
+                oxPlayerInv = inv
             end
-            for k, amt in pairs(items) do
-                core.Player.SetItem(src, tostring(k), tonumber(amt) or 0, 'admin_panel_edit')
-            end
-            return replyAction(reqId, true, '已实时同步在线背包')
-        elseif GetResourceState('ox_inventory') == 'started' then
-            if not src then
-                return replyAction(reqId, false, '玩家未在线，无法实时同步 ox_inventory 背包')
-            end
+        end
+        if oxPlayerInv ~= nil then
             local okSync, syncErr = pcall(function()
                 exports.ox_inventory:ClearInventory(src)
                 for k, amt in pairs(items) do
@@ -764,6 +767,26 @@ function ZDM.actions.handle(reqId, data)
                 return replyAction(reqId, false, 'ox_inventory 同步背包失败: ' .. tostring(syncErr))
             end
             return replyAction(reqId, true, '已实时同步 ox_inventory 背包')
+        elseif GetResourceState('ox_inventory') == 'started' and not (core and core.Player) and not xp then
+            return replyAction(reqId, false, '玩家未在线，无法实时同步 ox_inventory 背包')
+        elseif core and core.Player then
+            if core.Player.GetData then
+                local okP, pdata = pcall(core.Player.GetData, src)
+                if okP and type(pdata) == 'table' then
+                    local rawInv = type(pdata.inventory) == 'table' and pdata.inventory or pdata.items
+                    if type(rawInv) == 'table' then
+                        for itemName in pairs(buildInventoryMap(rawInv)) do
+                            if items[itemName] == nil or (tonumber(items[itemName]) or 0) <= 0 then
+                                core.Player.SetItem(src, tostring(itemName), 0, 'admin_panel_edit')
+                            end
+                        end
+                    end
+                end
+            end
+            for k, amt in pairs(items) do
+                core.Player.SetItem(src, tostring(k), tonumber(amt) or 0, 'admin_panel_edit')
+            end
+            return replyAction(reqId, true, '已实时同步在线背包')
         elseif xp then
             if xp.setInventoryItem then
                 if xp.getInventory then
