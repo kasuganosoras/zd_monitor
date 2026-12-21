@@ -293,7 +293,7 @@ function ZDM.actions.handle(reqId, data)
     elseif action == 'get_world_info' then
         local provider = ZDM.lib.getTimeProvider()
         if not provider then
-            return replyAction(reqId, false, '未检测到 cd_easytime 或 zerodream_weather')
+            return replyAction(reqId, false, '未检测到 renewed-weathersync / cd_easytime / zerodream_weather')
         end
         local info = ZDM.lib.getWorldInfo() or {}
         return replyAction(reqId, true, json.encode({

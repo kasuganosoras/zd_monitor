@@ -96,8 +96,9 @@ local function notify(src, msg)
     end
 end
 
--- 时间/天气资源探针：优先 cd_easytime，其次 zerodream_weather
+-- 时间/天气资源探针：优先级 renewed-weathersync > cd_easytime > zerodream_weather
 local function getTimeProvider()
+    if GetResourceState('renewed-weathersync') == 'started' then return 'renewed-weathersync' end
     if GetResourceState('cd_easytime') == 'started' then return 'cd_easytime' end
     if GetResourceState('zerodream_weather') == 'started' then return 'zerodream_weather' end
     return nil
@@ -134,7 +135,20 @@ end
 -- 读取当前时间/天气，供快捷菜单展示；失败时返回 nil，不影响设置功能
 local function getWorldInfo()
     local provider = getTimeProvider()
-    if provider == 'cd_easytime' then
+    if provider == 'renewed-weathersync' then
+        -- Renewed-Weathersync 核心状态存在 GlobalState，同时 provide 了 qb-weathersync 兼容层
+        local gs = GlobalState
+        local ct = gs.currentTime
+        local wdata = gs.weather
+        if type(ct) == 'table' then
+            return {
+                hour = tonumber(ct.hour) or 0,
+                minute = tonumber(ct.minute) or 0,
+                weather = (wdata and wdata.weather) and tostring(wdata.weather):lower() or '',
+                frozen = gs.freezeTime == true
+            }
+        end
+    elseif provider == 'cd_easytime' then
         local ok, data = pcall(function() return exports.cd_easytime:GetAllData() end)
         if ok and type(data) == 'table' then
             return {
@@ -173,28 +187,43 @@ local function canonicalWeather(raw)
     return nil
 end
 
--- 设置时间：cd_easytime 直接 SetTime；zerodream_weather 需保留当前 day
+-- 设置时间：renewed-weathersync 通过 GlobalState.currentTime；cd_easytime 直接 SetTime；zerodream_weather 需保留当前 day
 local function applyWorldTime(hour, minute)
     local provider = getTimeProvider()
-    if provider == 'cd_easytime' then
+    if provider == 'renewed-weathersync' then
+        return pcall(function()
+            GlobalState.currentTime = {
+                hour = math.max(0, math.min(23, math.floor(hour))),
+                minute = math.max(0, math.min(59, math.floor(minute)))
+            }
+        end)
+    elseif provider == 'cd_easytime' then
         return pcall(function() exports.cd_easytime:SetTime(hour, minute) end)
     elseif provider == 'zerodream_weather' then
         local okT, t = pcall(function() return exports.zerodream_weather:getTime() end)
         local day = (okT and type(t) == 'table') and (tonumber(t.day) or 0) or 0
         return pcall(function() exports.zerodream_weather:setTime(day, hour, minute, 0, 0.0, false) end)
     end
-    return false, '未检测到 cd_easytime 或 zerodream_weather'
+    return false, '未检测到 renewed-weathersync / cd_easytime / zerodream_weather'
 end
 
--- 设置天气：cd_easytime 用大写枚举，zerodream_weather 用小写并给一个过渡时长
+-- 设置天气：renewed-weathersync 通过 GlobalState.weather（大写枚举）；cd_easytime 用大写枚举；zerodream_weather 用小写并给一个过渡时长
 local function applyWorldWeather(weather)
     local provider = getTimeProvider()
-    if provider == 'cd_easytime' then
+    if provider == 'renewed-weathersync' then
+        -- Renewed-Weathersync 的 GlobalState.weather.weather 使用大写枚举（如 'EXTRASUNNY', 'RAIN'）
+        return pcall(function()
+            GlobalState.weather = {
+                weather = string.upper(weather),
+                time = 9999999999
+            }
+        end)
+    elseif provider == 'cd_easytime' then
         return pcall(function() exports.cd_easytime:SetWeather(weather:upper()) end)
     elseif provider == 'zerodream_weather' then
         return pcall(function() exports.zerodream_weather:setWeather(weather, 10.0, false, false) end)
     end
-    return false, '未检测到 cd_easytime 或 zerodream_weather'
+    return false, '未检测到 renewed-weathersync / cd_easytime / zerodream_weather'
 end
 
 ZDM.lib.canonicalWeather = canonicalWeather
