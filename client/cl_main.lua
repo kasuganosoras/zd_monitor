@@ -31,6 +31,13 @@ local stayInVehicle = false
 local vehGodmode = false
 local vehKeepClean = false
 local vehBulletproof = false
+local selfToggledVehicles = {}
+
+local function rememberSelfVehicle(veh)
+    if veh and veh ~= 0 then
+        selfToggledVehicles[veh] = true
+    end
+end
 local showCoords = false
 local nightVision = false
 local thermalVision = false
@@ -326,32 +333,73 @@ local function resetRuntimeToggles()
     SetPlayerIdsEnabled(false)
 end
 
-RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms)
+local function resetVehicleSelfToggles()
+    local function resetOne(veh)
+        if veh and veh ~= 0 and DoesEntityExist(veh) then
+            SetEntityInvincible(veh, false)
+            SetVehicleCanBeVisiblyDamaged(veh, true)
+            SetVehicleTyresCanBurst(veh, true)
+        end
+    end
+    for veh in pairs(selfToggledVehicles) do
+        resetOne(tonumber(veh))
+    end
+    resetOne(GetVehiclePedIsIn(PlayerPedId(), false))
+    selfToggledVehicles = {}
+end
+
+local function revokeSelfTogglesIfDemoted()
+    if IsNoClipEnabled() then SetNoClipEnabled(false) end
+    local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision or vehGodmode or vehKeepClean or vehBulletproof
+    noclip = false
+    resetRuntimeToggles()
+    resetVehicleSelfToggles()
+    if hadActive then
+        applyPersistentToggles(true)
+    end
+    saveMenuToggles()
+end
+
+local selfPermRequestSeq = 0
+local lastSelfPermResponseSeq = 0
+local function requestSelfToggleCheck()
+    selfPermRequestSeq = selfPermRequestSeq + 1
+    TriggerServerEvent('zd:server:checkSelfToggles', selfPermRequestSeq)
+end
+
+RegisterNetEvent('zd:client:applySavedToggles', function(allowed, perms, seq)
+    if seq and lastSelfPermResponseSeq > seq then
+        return
+    end
+    if seq then
+        lastSelfPermResponseSeq = seq
+    end
     adminAccess = allowed == true
     menuPerms = type(perms) == 'table' and perms or {}
-    if not allowed then
-        if IsNoClipEnabled() then SetNoClipEnabled(false) end
-        local hadActive = noclip or godmode or invisible or noRagdoll or stayInVehicle or fastRun or fastSwim or neverWanted or everyoneIgnores or nightVision or thermalVision
-        noclip = false
-        resetRuntimeToggles()
-        if hadActive then
-            applyPersistentToggles(true)
-        end
+    if not allowed or not hasPermission('players:edit') then
+        revokeSelfTogglesIfDemoted()
         return
     end
     loadMenuToggles()
+end)
+
+-- 面板修改管理员/权限组后立即触发权限复核；非管理员不发起请求。
+RegisterNetEvent('zd:client:refreshAdminPermissions', function()
+    if adminAccess then
+        requestSelfToggleCheck()
+    end
 end)
 
 CreateThread(function()
     while not NetworkIsPlayerActive(PlayerId()) or PlayerPedId() == 0 do
         Wait(250)
     end
-    TriggerServerEvent('zd:server:checkSelfToggles')
+    requestSelfToggleCheck()
 end)
 
 AddEventHandler('playerSpawned', function()
     SetTimeout(500, function()
-        TriggerServerEvent('zd:server:checkSelfToggles')
+        requestSelfToggleCheck()
     end)
 end)
 
@@ -392,6 +440,9 @@ end)
 RegisterNetEvent('zd:client:openMenu', function(data)
     adminAccess = true
     menuPerms = type(data.perms) == 'table' and data.perms or {}
+    if not hasPermission('players:edit') then
+        revokeSelfTogglesIfDemoted()
+    end
     menuOpen = true
     nuiTyping = false
     cursorEnabled = false
@@ -440,15 +491,23 @@ RegisterNetEvent('zd:client:updatePlayers', function(players)
     end
 end)
 
-RegisterCommand('zd', function()
+local menuCommand = (GetConvar('zdAdmin-menuCommand', 'zd') or ''):gsub('^/', ''):gsub('^%s+', ''):gsub('%s+$', '')
+if menuCommand == '' then menuCommand = 'zd' end
+
+RegisterCommand(menuCommand, function()
     TriggerServerEvent('zd:server:requestOpenMenu')
 end, false)
 
-RegisterCommand('tx', function()
-    TriggerServerEvent('zd:server:requestOpenMenu')
-end, false)
+if menuCommand ~= 'tx' then
+    RegisterCommand('tx', function()
+        TriggerServerEvent('zd:server:requestOpenMenu')
+    end, false)
+end
 
-RegisterKeyMapping('zd', '打开 ZDAdmin 快捷管理菜单', 'keyboard', 'F10')
+local menuKeybind = (GetConvar('zdAdmin-menuKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if menuKeybind ~= '' then
+    RegisterKeyMapping(menuCommand, '打开 ZDAdmin 快捷管理菜单', 'keyboard', menuKeybind)
+end
 
 RegisterNUICallback('close', function(_, cb)
     menuOpen = false
@@ -501,6 +560,7 @@ RegisterNUICallback('ackWarn', function(_, cb)
 end)
 
 RegisterNUICallback('refreshPlayers', function(_, cb)
+    if not adminAccess or not hasPermission('players:view') then cb({ ok = false, error = 'forbidden' }) return end
     TriggerServerEvent('zd:server:refreshPlayers')
     cb('ok')
 end)
@@ -530,16 +590,25 @@ local function toggleNoClipSelf(silent)
     TriggerServerEvent('zd:server:ptfxSync', nearby)
 end
 
-RegisterCommand('zd:noclip', function()
+local noclipCommand = (GetConvar('zdAdmin-noclipCommand', 'zd:noclip') or ''):gsub('^/', ''):gsub('^%s+', ''):gsub('%s+$', '')
+if noclipCommand == '' then noclipCommand = 'zd:noclip' end
+
+RegisterCommand(noclipCommand, function()
     if IsNuiFocused() or menuOpen or nuiTyping then return end
     if not adminAccess then return end
     toggleNoClipSelf(true)
 end, false)
 
-RegisterKeyMapping('zd:noclip', 'ZDAdmin NoClip 开关', 'keyboard', 'INSERT')
+local noclipKeybind = (GetConvar('zdAdmin-noclipKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if noclipKeybind ~= '' then
+    RegisterKeyMapping(noclipCommand, 'ZDAdmin NoClip 开关', 'keyboard', noclipKeybind)
+end
 
 RegisterNUICallback('selfAction', function(data, cb)
-    local act = data.action
+    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    local act = data and data.action or ''
+    -- 复制当前坐标是只读的本地操作，允许所有已认证管理员使用
+    if act ~= 'copyCoords' and not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local inVehOverride = nil
 
@@ -548,6 +617,8 @@ RegisterNUICallback('selfAction', function(data, cb)
     elseif act == 'godmode' then
         godmode = not godmode
         SetEntityInvincible(ped, godmode or noclip)
+        SetPlayerInvincible(PlayerId(), godmode or noclip)
+        SetEntityProofs(ped, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip, godmode or noclip)
         notify('神仙模式: ' .. (godmode and '开启' or '关闭'))
     elseif act == 'superjump' then
         superjump = not superjump
@@ -611,6 +682,14 @@ RegisterNUICallback('selfAction', function(data, cb)
         ResetPedVisibleDamage(ped)
         ClearPedWetness(ped)
         notify('已清洁人物外观')
+    elseif act == 'copyCoords' then
+        local c = GetEntityCoords(ped)
+        local h = GetEntityHeading(ped)
+        local text = (data and data.withHeading)
+            and string.format('%.2f, %.2f, %.2f, %.2f', c.x, c.y, c.z, h)
+            or string.format('%.2f, %.2f, %.2f', c.x, c.y, c.z)
+        SendNUIMessage({ type = 'copyText', text = text })
+        notify('已复制自身坐标: ' .. text)
     elseif act == 'tpWaypoint' then
         local blip = GetFirstBlipInfoId(8)
         if not DoesBlipExist(blip) then
@@ -767,17 +846,20 @@ RegisterNUICallback('selfAction', function(data, cb)
         vehGodmode = not vehGodmode
         local veh = GetVehiclePedIsIn(ped, false)
         if veh ~= 0 then
+            if vehGodmode then rememberSelfVehicle(veh) end
             SetEntityInvincible(veh, vehGodmode)
             SetVehicleCanBeVisiblyDamaged(veh, not vehGodmode)
         end
         notify('载具无敌: ' .. (vehGodmode and '开启' or '关闭'))
     elseif act == 'vehKeepClean' then
         vehKeepClean = not vehKeepClean
+        if vehKeepClean then rememberSelfVehicle(GetVehiclePedIsIn(ped, false)) end
         notify('保持载具洁净: ' .. (vehKeepClean and '开启' or '关闭'))
     elseif act == 'vehBulletproof' then
         vehBulletproof = not vehBulletproof
         local veh = GetVehiclePedIsIn(ped, false)
         if veh ~= 0 then
+            if vehBulletproof then rememberSelfVehicle(veh) end
             SetVehicleTyresCanBurst(veh, not vehBulletproof)
         end
         notify('防爆轮胎: ' .. (vehBulletproof and '开启' or '关闭'))
@@ -1067,6 +1149,7 @@ local function collectVehicleModInfo(veh)
 end
 
 RegisterNUICallback('getVehicleModInfo', function(_, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1278,10 +1361,12 @@ local function buildSavedVehiclesList()
 end
 
 RegisterNUICallback('getSavedVehicles', function(_, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, vehicles = {} }) return end
     cb({ vehicles = buildSavedVehiclesList() })
 end)
 
 RegisterNUICallback('saveCurrentVehicle', function(data, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1298,6 +1383,7 @@ RegisterNUICallback('saveCurrentVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('spawnSavedVehicle', function(data, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local list = loadSavedVehicles()
     local target = nil
@@ -1342,6 +1428,7 @@ RegisterNUICallback('spawnSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('renameSavedVehicle', function(data, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local newName = tostring(data and data.name or ''):gsub('^%s+', ''):gsub('%s+$', '')
     if newName == '' then
@@ -1361,6 +1448,7 @@ RegisterNUICallback('renameSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('deleteSavedVehicle', function(data, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local id = tostring(data and data.id or '')
     local list = loadSavedVehicles()
     local nextList = {}
@@ -1375,6 +1463,7 @@ RegisterNUICallback('deleteSavedVehicle', function(data, cb)
 end)
 
 RegisterNUICallback('vehModAction', function(data, cb)
+    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local veh = GetVehiclePedIsIn(ped, false)
     if veh == 0 then
@@ -1476,6 +1565,7 @@ RegisterNUICallback('vehModAction', function(data, cb)
 end)
 
 RegisterNUICallback('worldAction', function(data, cb)
+    if not adminAccess then cb('forbidden') return end
     local act = data and data.action or ''
     local payload = data and (data.payload or data.message or data.radius or data.extra) or ''
     TriggerServerEvent('zd:server:playerAction', 0, act, payload)
@@ -1483,8 +1573,22 @@ RegisterNUICallback('worldAction', function(data, cb)
 end)
 
 RegisterNUICallback('playerAction', function(data, cb)
+    if not adminAccess then cb('forbidden') return end
     TriggerServerEvent('zd:server:playerAction', data.targetId, data.action, data.extra, data.durationMinutes, data.payload)
     cb('ok')
+end)
+
+RegisterNUICallback('copyPlayerCoords', function(data, cb)
+    if not adminAccess or not hasPermission('players:view') then cb('forbidden') return end
+    TriggerServerEvent('zd:server:getPlayerCoords', data and data.targetId, data and data.withHeading == true)
+    cb('ok')
+end)
+
+RegisterNetEvent('zd:client:copyText', function(text, notice)
+    local val = tostring(text or '')
+    if val == '' then return end
+    SendNUIMessage({ type = 'copyText', text = val })
+    notify(notice or ('已复制: ' .. val))
 end)
 
 RegisterNetEvent('zd:client:teleportCoords', function(x, y, z)
@@ -1510,8 +1614,25 @@ RegisterNetEvent('zd:client:armour', function()
     SetPedArmour(ped, 100)
 end)
 
+local isFrozen = false
+
 RegisterNetEvent('zd:client:freeze', function(state)
-    FreezeEntityPosition(PlayerPedId(), state)
+    isFrozen = (state == true)
+    FreezeEntityPosition(PlayerPedId(), isFrozen)
+end)
+
+CreateThread(function()
+    while true do
+        if isFrozen then
+            local ped = PlayerPedId()
+            if ped ~= 0 and DoesEntityExist(ped) then
+                FreezeEntityPosition(ped, true)
+            end
+            Wait(500)
+        else
+            Wait(1500)
+        end
+    end
 end)
 
 RegisterNetEvent('zd:client:clearArea', function(x, y, z, radius)
@@ -1653,6 +1774,9 @@ CreateThread(function()
             end
             local veh = GetVehiclePedIsIn(ped, false)
             if veh ~= 0 then
+                if vehGodmode or vehKeepClean or vehBulletproof then
+                    rememberSelfVehicle(veh)
+                end
                 if vehGodmode then
                     SetEntityInvincible(veh, true)
                     SetVehicleCanBeVisiblyDamaged(veh, false)
@@ -1872,15 +1996,39 @@ RegisterNetEvent('zd_monitor:clientAction', function(action, data)
             DeleteVehicle(veh)
         end
     elseif action == 'freeze' then
+        isFrozen = true
         FreezeEntityPosition(ped, true)
     elseif action == 'unfreeze' then
+        isFrozen = false
         FreezeEntityPosition(ped, false)
     elseif action == 'godmode' then
+        godmode = true
         SetEntityInvincible(ped, true)
         SetPlayerInvincible(PlayerId(), true)
+        SetEntityProofs(ped, true, true, true, true, true, true, true, true)
+        notify('管理员已为您开启无敌模式')
     elseif action == 'ungodmode' then
-        SetEntityInvincible(ped, false)
-        SetPlayerInvincible(PlayerId(), false)
+        godmode = false
+        SetEntityInvincible(ped, noclip)
+        SetPlayerInvincible(PlayerId(), noclip)
+        SetEntityProofs(ped, noclip, noclip, noclip, noclip, noclip, noclip, noclip, noclip)
+        notify('管理员已为您关闭无敌模式')
+    end
+end)
+
+CreateThread(function()
+    while true do
+        if godmode then
+            local ped = PlayerPedId()
+            if ped ~= 0 then
+                SetEntityInvincible(ped, true)
+                SetPlayerInvincible(PlayerId(), true)
+                SetEntityProofs(ped, true, true, true, true, true, true, true, true)
+            end
+            Wait(350)
+        else
+            Wait(1000)
+        end
     end
 end)
 
@@ -1913,7 +2061,10 @@ RegisterCommand('zdadmin', function()
     toggleWebAdmin()
 end, false)
 
-RegisterKeyMapping('zdadmin', '打开 ZDAdmin 完整管理面板', 'keyboard', 'I')
+local webAdminKeybind = (GetConvar('zdAdmin-webAdminKeybind', '') or ''):gsub('^%s+', ''):gsub('%s+$', '')
+if webAdminKeybind ~= '' then
+    RegisterKeyMapping('zdadmin', '打开 ZDAdmin 完整管理面板', 'keyboard', webAdminKeybind)
+end
 
 resolveClientAdminUrl = function(rawUrl)
     local url = tostring(rawUrl or ''):gsub('/+$', '')

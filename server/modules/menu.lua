@@ -23,27 +23,27 @@ local PLAYERS_PERMS = {
     ['goto'] = 'players:view',
     spectate = 'players:view',
     bring = 'players:edit',
-    warn = 'players:ban',
-    kick = 'players:ban',
+    warn = { 'players:ban', 'players:warn' },
+    kick = 'players:kick',
     ban = 'players:ban',
     tempban = 'players:ban',
     give_money = 'players:edit',
     take_money = 'players:edit',
     give_account = 'players:edit',
     take_account = 'players:edit',
-    give_item = 'players:inventory',
-    take_item = 'players:inventory',
-    revive = 'players:edit',
-    heal = 'players:edit',
-    armor = 'players:edit',
-    kill = 'players:edit',
-    freeze = 'players:edit',
-    unfreeze = 'players:edit',
-    godmode = 'players:edit',
-    ungodmode = 'players:edit',
-    repair_vehicle = 'players:edit',
-    explode_vehicle = 'players:edit',
-    delete_vehicle = 'players:edit',
+    give_item = { 'players:inventory', 'items:give' },
+    take_item = { 'players:inventory', 'items:give' },
+    revive = { 'players:edit', 'players:action' },
+    heal = { 'players:edit', 'players:action' },
+    armor = { 'players:edit', 'players:action' },
+    kill = { 'players:edit', 'players:action' },
+    freeze = { 'players:edit', 'players:action' },
+    unfreeze = { 'players:edit', 'players:action' },
+    godmode = { 'players:edit', 'players:action' },
+    ungodmode = { 'players:edit', 'players:action' },
+    repair_vehicle = { 'players:edit', 'players:action' },
+    explode_vehicle = { 'players:edit', 'players:action' },
+    delete_vehicle = { 'players:edit', 'players:action' },
     skip_wechat = 'players:edit',
     clear_wechat = 'players:edit',
     skip_tut = 'players:edit',
@@ -53,8 +53,33 @@ local PLAYERS_PERMS = {
 }
 ZDM.ACTION_PERMS = PLAYERS_PERMS
 
+local MENU_DISPATCH_ACTIONS = {
+    give_money = true,
+    take_money = true,
+    give_account = true,
+    take_account = true,
+    give_item = true,
+    take_item = true,
+    revive = true,
+    heal = true,
+    armor = true,
+    kill = true,
+    unfreeze = true,
+    godmode = true,
+    ungodmode = true,
+    repair_vehicle = true,
+    explode_vehicle = true,
+    delete_vehicle = true,
+    skip_wechat = true,
+    clear_wechat = true,
+    skip_tut = true,
+    force_tut = true,
+    reset_tut = true,
+    set_status = true,
+}
+
 local function hasPermission(perms, required)
-    if not required or required == '' then return true end
+    if not required or required == '' then return false end
     if type(perms) ~= 'table' then return false end
     if type(required) == 'table' then
         for _, req in ipairs(required) do
@@ -250,6 +275,13 @@ end, true)
 RegisterNetEvent('zd:server:requestOpenMenu', function()
     local src = source
     checkAdminAccess(src, function(allowed, perms)
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            ZDM.txCompat.emit('adminAuth', {
+                netid = src,
+                isAdmin = allowed == true,
+                username = GetPlayerName(src) or nil
+            })
+        end
         if not allowed then
             TriggerClientEvent('zd:client:notify', src, '你没有权限打开 ZDAdmin 快捷菜单')
             return
@@ -264,10 +296,11 @@ RegisterNetEvent('zd:server:requestOpenMenu', function()
     end)
 end)
 
-RegisterNetEvent('zd:server:checkSelfToggles', function()
+RegisterNetEvent('zd:server:checkSelfToggles', function(seq)
     local src = source
     checkAdminAccess(src, function(allowed, perms)
-        TriggerClientEvent('zd:client:applySavedToggles', src, allowed == true, perms or {})
+        local canSelf = (allowed == true) and hasPermission(perms, 'players:edit')
+        TriggerClientEvent('zd:client:applySavedToggles', src, canSelf, perms or {}, tonumber(seq) or 0)
     end)
 end)
 
@@ -281,9 +314,14 @@ end)
 
 RegisterNetEvent('zd:server:selfHeal', function()
     local src = source
-    checkAdminAccess(src, function(allowed)
-        if not allowed then return end
+    checkAdminAccess(src, function(allowed, perms)
+        if not allowed or not hasPermission(perms, 'players:edit') then return end
         ZDM.lib.reviveOrHealTarget(src)
+        if ZDM.txCompat and ZDM.txCompat.emit then
+            local adminName = GetPlayerName(src) or 'Admin'
+            ZDM.txCompat.emit('playerHealed', { target = src, author = adminName })
+            ZDM.txCompat.emit('healedPlayer', { id = src })
+        end
     end)
 end)
 
@@ -320,11 +358,18 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             local msg = tostring(extra or ''):gsub('^%s+', ''):gsub('%s+$', '')
             if msg == '' then return end
             TriggerClientEvent('zd:client:announce', -1, adminName, msg)
+            if ZDM.txCompat and ZDM.txCompat.emit then
+                ZDM.txCompat.emit('announcement', { author = adminName, message = msg })
+            end
             TriggerClientEvent('zd:client:notify', src, '全服公告已发送')
             return
         elseif action == 'healAll' then
             for _, pid in ipairs(GetPlayers()) do
                 ZDM.lib.reviveOrHealTarget(tonumber(pid))
+            end
+            if ZDM.txCompat and ZDM.txCompat.emit then
+                ZDM.txCompat.emit('playerHealed', { target = -1, author = adminName })
+                ZDM.txCompat.emit('healedPlayer', { id = -1 })
             end
             TriggerClientEvent('zd:client:notify', src, '已治疗并复活全服在线玩家')
             return
@@ -398,6 +443,10 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             end
         elseif action == 'heal' then
             ZDM.lib.reviveOrHealTarget(tid)
+            if ZDM.txCompat and ZDM.txCompat.emit then
+                ZDM.txCompat.emit('playerHealed', { target = tid, author = adminName })
+                ZDM.txCompat.emit('healedPlayer', { id = tid })
+            end
             TriggerClientEvent('zd:client:notify', src, '已治疗/复活目标玩家')
         elseif action == 'armor' then
             ZDM.lib.fillArmour(tid)
@@ -435,9 +484,40 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 TriggerClientEvent('zd:client:notify', src, '发车失败：面板未响应（' .. tostring(code) .. '）')
             end)
         elseif action == 'freeze' then
-            STATE.frozenPlayers[tid] = not STATE.frozenPlayers[tid]
-            TriggerClientEvent('zd:client:freeze', tid, STATE.frozenPlayers[tid])
-            TriggerClientEvent('zd:client:notify', src, STATE.frozenPlayers[tid] and '已冻结目标玩家' or '已解除冻结')
+            local key = tostring(tid)
+            local nextFrozen = not STATE.frozenPlayers[key]
+            STATE.frozenPlayers[key] = nextFrozen or nil
+            local lic = GetPlayerIdentifierByType(tid, 'license') or ''
+            if lic ~= '' then
+                STATE.frozenLicenses[lic] = nextFrozen or nil
+                if ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+            end
+            if not nextFrozen then
+                if STATE.globalFrozen then
+                    local changed = false
+                    for k, v in pairs(STATE.frozenPlayers) do
+                        if v and k ~= key then
+                            local oid = tonumber(k)
+                            local olic = oid and GetPlayerIdentifierByType and (GetPlayerIdentifierByType(oid, 'license') or '') or ''
+                            if olic ~= '' and not STATE.frozenLicenses[olic] then
+                                STATE.frozenLicenses[olic] = true
+                                changed = true
+                            end
+                        end
+                    end
+                    if changed and ZDM.saveFrozenLicenses then ZDM.saveFrozenLicenses() end
+                end
+                STATE.globalFrozen = false
+                if ZDM.saveGlobalFrozen then ZDM.saveGlobalFrozen() end
+            end
+            TriggerClientEvent('zd_monitor:clientAction', tid, nextFrozen and 'freeze' or 'unfreeze')
+            ZDM.post('/player-action', {
+                action = nextFrozen and 'freeze' or 'unfreeze',
+                license = lic,
+                player_name = GetPlayerName(tid) or ('Player_' .. tostring(tid)),
+                admin = adminName
+            })
+            TriggerClientEvent('zd:client:notify', src, nextFrozen and '已冻结目标玩家' or '已解除冻结')
         elseif action == 'spectate' then
             if tid == src then
                 TriggerClientEvent('zd:client:notify', src, '不能观战自己')
@@ -449,9 +529,59 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 TriggerClientEvent('zd:client:spectate', src, tid, c.x, c.y, c.z)
             end
         elseif action == 'warn' then
-            TriggerClientEvent('zd:client:warn', tid, adminName, tostring(extra or '请遵守服务器规则'))
+            local license = GetPlayerIdentifierByType(tid, 'license') or ''
+            local targetName = GetPlayerName(tid) or ('Player_' .. tostring(tid))
+            local reason = tostring(extra or '请遵守服务器规则')
+            ZDM.post('/player-action', {
+                action = 'warn',
+                license = license,
+                player_name = targetName,
+                admin = adminName,
+                reason = reason
+            }, function(code)
+                if code ~= 200 then
+                    TriggerClientEvent('zd:client:notify', src, '^1警告记录保存失败 (HTTP ' .. tostring(code) .. ')，已取消发放')
+                    return
+                end
+                TriggerClientEvent('zd:client:warn', tid, adminName, reason)
+                if ZDM.txCompat and ZDM.txCompat.emit then
+                    ZDM.txCompat.emit('playerWarned', {
+                        target = tid,
+                        targetNetId = tid,
+                        targetIds = (GetPlayerIdentifiers and GetPlayerIdentifiers(tid)) or {},
+                        targetName = targetName,
+                        author = adminName,
+                        reason = reason,
+                        actionId = 'ZD-WARN-' .. tostring(os.time())
+                    })
+                end
+            end)
         elseif action == 'kick' then
-            DropPlayer(tid, '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 踢出: ' .. tostring(extra or '无原因'))
+            local license = GetPlayerIdentifierByType(tid, 'license') or ''
+            local targetName = GetPlayerName(tid) or ('Player_' .. tostring(tid))
+            local reason = tostring(extra or '无原因')
+            ZDM.post('/player-action', {
+                action = 'kick',
+                license = license,
+                player_name = targetName,
+                admin = adminName,
+                reason = reason
+            }, function(code)
+                if code ~= 200 then
+                    TriggerClientEvent('zd:client:notify', src, '^1踢出记录保存失败 (HTTP ' .. tostring(code) .. ')，已取消执行')
+                    return
+                end
+                local dropMsg = '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 踢出: ' .. reason
+                if ZDM.txCompat and ZDM.txCompat.emit then
+                    ZDM.txCompat.emit('playerKicked', {
+                        target = tid,
+                        author = adminName,
+                        reason = reason,
+                        dropMessage = dropMsg
+                    })
+                end
+                DropPlayer(tid, dropMsg)
+            end)
         elseif action == 'ban' or action == 'tempban' then
             local license = GetPlayerIdentifierByType(tid, 'license') or ''
             local targetName = GetPlayerName(tid) or ('Player_' .. tostring(tid))
@@ -463,28 +593,54 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
             ZDM.post('/player-action', {
                 action = action,
                 license = license,
+                target_net_id = tid,
                 player_name = targetName,
                 admin = adminName,
                 reason = reason,
                 duration_minutes = dur
-            })
-            if action == 'tempban' then
-                DropPlayer(tid, ('[ZDAdmin] 您已被管理员 %s 临时封禁 %d 分钟: %s'):format(adminName, dur, reason))
-                TriggerClientEvent('zd:client:notify', src, ('已临时封禁 %s (%d 分钟)'):format(targetName, dur))
-            else
-                DropPlayer(tid, '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 永久封禁: ' .. reason)
-                TriggerClientEvent('zd:client:notify', src, '已永久封禁 ' .. targetName)
-            end
+            }, function(code)
+                if code ~= 200 then
+                    TriggerClientEvent('zd:client:notify', src, '^1封禁记录保存失败 (HTTP ' .. tostring(code) .. ')，已取消执行')
+                    return
+                end
+                if action == 'tempban' then
+                    DropPlayer(tid, ('[ZDAdmin] 您已被管理员 %s 临时封禁 %d 分钟: %s'):format(adminName, dur, reason))
+                    TriggerClientEvent('zd:client:notify', src, ('已临时封禁 %s (%d 分钟)'):format(targetName, dur))
+                else
+                    DropPlayer(tid, '[ZDAdmin] 您已被管理员 ' .. adminName .. ' 永久封禁: ' .. reason)
+                    TriggerClientEvent('zd:client:notify', src, '已永久封禁 ' .. targetName)
+                end
+            end)
         else
-            -- 菜单里没有专门实现的动作，统一交给面板动作通道
-            local payload = type(extraPayload) == 'table' and extraPayload or {}
+            if not MENU_DISPATCH_ACTIONS[action] then
+                TriggerClientEvent('zd:client:notify', src, '不支持的菜单动作: ' .. tostring(action))
+                return
+            end
+            -- 菜单里没有专门实现的动作，统一交给面板动作通道（过滤保留字段）
+            local payload = {}
+            if type(extraPayload) == 'table' then
+                for k, v in pairs(extraPayload) do
+                    local lk = tostring(k):lower()
+                    if lk ~= 'action' and lk ~= 'server_id' and lk ~= 'source' and lk ~= 'identifier' and lk ~= 'author' and lk ~= 'admin' then
+                        payload[k] = v
+                    end
+                end
+            end
             payload.action = action
             payload.server_id = tid
             payload.source = tid
-            if not payload.identifier or payload.identifier == '' then
-                payload.identifier = GetPlayerIdentifierByType(tid, 'license') or ''
-            end
+            payload.identifier = GetPlayerIdentifierByType(tid, 'license') or ''
+            payload.author = adminName
+            payload.admin = adminName
             ZDM.dispatchAction(function(ok, msg)
+                if ok and (action == 'godmode' or action == 'ungodmode' or action == 'unfreeze') then
+                    ZDM.post('/player-action', {
+                        action = action,
+                        license = payload.identifier,
+                        player_name = GetPlayerName(tid) or ('Player_' .. tostring(tid)),
+                        admin = adminName
+                    })
+                end
                 if msg and msg ~= '' then
                     TriggerClientEvent('zd:client:notify', src, msg)
                 elseif not ok then
@@ -492,5 +648,32 @@ RegisterNetEvent('zd:server:playerAction', function(targetId, action, extra, dur
                 end
             end, payload)
         end
+    end)
+end)
+
+RegisterNetEvent('zd:server:getPlayerCoords', function(targetId, withHeading)
+    local src = source
+    checkAdminAccess(src, function(allowed, perms)
+        if not allowed then return end
+        if not hasPermission(perms, 'players:view') then
+            TriggerClientEvent('zd:client:notify', src, '权限不足，无法读取玩家坐标')
+            return
+        end
+        local tid = tonumber(targetId)
+        if not tid or tid <= 0 then
+            TriggerClientEvent('zd:client:notify', src, '无效的玩家 ID')
+            return
+        end
+        local tPed = GetPlayerPed(tid)
+        if not tPed or tPed == 0 then
+            TriggerClientEvent('zd:client:notify', src, '目标玩家不在线或实体未就绪')
+            return
+        end
+        local c = GetEntityCoords(tPed)
+        local h = GetEntityHeading(tPed)
+        local formatted = withHeading
+            and string.format('%.2f, %.2f, %.2f, %.2f', c.x, c.y, c.z, h)
+            or string.format('%.2f, %.2f, %.2f', c.x, c.y, c.z)
+        TriggerClientEvent('zd:client:copyText', src, formatted, ('已复制玩家 #%d 坐标: %s'):format(tid, formatted))
     end)
 end)

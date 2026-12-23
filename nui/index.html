@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: http: data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https: http:;" />
   <title>ZDAdmin Quick Menu</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -148,6 +149,137 @@
       <div class="web-admin-body">
         <div id="web-admin-loading">正在安全鉴权并加载管理面板...</div>
         <iframe id="web-admin-frame" src="about:blank" allow="clipboard-read; clipboard-write"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- 支持工单窗口 -->
+  <div id="ticket-overlay" class="hidden">
+    <div class="tk-shell">
+      <header class="tk-head">
+        <div>
+          <div class="tk-kicker">SUPPORT TICKET</div>
+          <h2 class="tk-title">玩家支持工单</h2>
+        </div>
+        <div class="tk-head-actions">
+          <button id="tk-tab-list" class="tk-tab-btn active" type="button">我的工单</button>
+          <button id="tk-tab-new" class="tk-tab-btn" type="button">提交新工单</button>
+          <button id="tk-close-btn" class="tk-close-btn" type="button" data-tip="关闭 (ESC)">✕</button>
+        </div>
+      </header>
+
+      <div class="tk-body">
+        <!-- 1. 我的工单列表 -->
+        <div id="tk-view-list" class="tk-pane">
+          <div class="tk-toolbar">
+            <span class="tk-hint">点击工单查看当前处理进度、负责人、结果并发送附言</span>
+            <button id="tk-refresh-btn" class="tk-btn-ghost" type="button">刷新列表</button>
+          </div>
+          <div id="tk-list-items" class="tk-list"></div>
+        </div>
+
+        <!-- 2. 工单详情 -->
+        <div id="tk-view-detail" class="tk-pane tk-detail-pane hidden">
+          <div class="tk-detail-top">
+            <button id="tk-detail-back" class="tk-btn-ghost" type="button">‹ 返回列表</button>
+            <strong id="tk-detail-title" class="tk-detail-head-title"></strong>
+            <span id="tk-detail-no" class="tk-no"></span>
+            <span id="tk-detail-status" class="tk-status-badge"></span>
+          </div>
+
+          <div class="tk-detail-grid">
+            <!-- 左侧 4 栏：工单信息、进度与流程 -->
+            <div class="tk-detail-left">
+              <div class="tk-detail-meta">
+                <div class="tk-meta-row" style="margin-top:0;">
+                  <span>类型：<b id="tk-detail-cat"></b></span>
+                  <span>负责人：<b id="tk-detail-assignee">待受理</b></span>
+                </div>
+                <div id="tk-detail-resolution-wrap" class="tk-resolution hidden">
+                  <div class="tk-resolution-title">处理结果</div>
+                  <div id="tk-detail-resolution"></div>
+                </div>
+              </div>
+
+              <div class="tk-section-title" style="margin:2px 0 0;">处理进度</div>
+              <div id="tk-progress" class="tk-progress"></div>
+
+              <div class="tk-section-title" style="margin:2px 0 0;">处理流程记录</div>
+              <div id="tk-detail-timeline" class="tk-timeline"></div>
+            </div>
+
+            <!-- 右侧 8 栏：沟通附言（问题描述与截图作为第一条） -->
+            <div class="tk-detail-right">
+              <div class="tk-section-title" style="margin:0 0 8px;">沟通附言</div>
+              <div id="tk-detail-messages" class="tk-messages"></div>
+
+              <div id="tk-reply-box" class="tk-reply-box">
+                <textarea id="tk-reply-input" class="tk-textarea" rows="2" placeholder="输入补充说明，支持直接 Ctrl+V 粘贴剪贴板截图..."></textarea>
+                <div id="tk-reply-shots" class="tk-shots"></div>
+                <div class="tk-reply-actions">
+                  <button id="tk-reply-capture" class="tk-btn-ghost" type="button">截取游戏画面</button>
+                  <label class="tk-btn-ghost tk-upload-lbl">
+                    选择图片
+                    <input id="tk-reply-file" type="file" accept="image/*" multiple class="hidden" />
+                  </label>
+                  <span id="tk-reply-tip" class="tk-tip">支持直接截取画面、Ctrl+V 粘贴或选择图片（最多 4 张）</span>
+                  <button id="tk-reply-send" class="tk-btn-primary" type="button">发送附言</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 提交新工单 -->
+        <div id="tk-view-new" class="tk-pane tk-new-pane hidden">
+          <div class="tk-new-grid">
+            <div class="tk-new-left">
+              <div class="tk-form-row">
+                <div class="tk-field" style="flex:2">
+                  <label>工单标题</label>
+                  <input id="tk-new-title" class="tk-input" maxlength="100" placeholder="简明描述遇到的问题，例如：车辆无法取出 / 举报玩家..." />
+                </div>
+                <div class="tk-field" style="flex:1">
+                  <label>工单类型</label>
+                  <select id="tk-new-category" class="tk-input">
+                    <option value="bug">Bug 反馈</option>
+                    <option value="player_report">玩家举报</option>
+                    <option value="appeal">封禁/处罚申诉</option>
+                    <option value="stuck">卡住/异常求助</option>
+                    <option value="refund">物品/资产异常</option>
+                    <option value="other">其它咨询</option>
+                  </select>
+                </div>
+              </div>
+              <div class="tk-field tk-field-grow">
+                <label>详细说明</label>
+                <textarea id="tk-new-content" class="tk-textarea tk-textarea-grow" placeholder="请尽可能详细说明经过与时间点（支持直接 Ctrl+V 从剪贴板粘贴截图，提交时会自动附带位置与环境诊断信息协助管理员排查）"></textarea>
+              </div>
+            </div>
+
+            <div class="tk-new-right">
+              <div class="tk-new-shot-box">
+                <div class="tk-shot-head">
+                  <label class="tk-shot-label">游戏截图（最多 4 张）</label>
+                  <div class="tk-shot-btns">
+                    <button id="tk-recapture-btn" class="tk-btn-ghost" type="button">重新截取</button>
+                    <label class="tk-btn-ghost tk-upload-lbl">
+                      上传图片
+                      <input id="tk-new-file" type="file" accept="image/*" multiple class="hidden" />
+                    </label>
+                  </div>
+                </div>
+                <div id="tk-capture-hint" class="tk-hint">正在尝试截取当前游戏画面...</div>
+                <div id="tk-new-shots" class="tk-shots tk-new-shots-grid"></div>
+              </div>
+
+              <div class="tk-new-footer">
+                <div class="tk-hint">提交时将自动附带坐标、载具及周边环境信息供管理员核查。</div>
+                <button id="tk-submit-btn" class="tk-btn-primary tk-submit-lg" type="button">提交工单</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
