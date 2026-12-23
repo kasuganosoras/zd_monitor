@@ -53,8 +53,92 @@ ZDM = {
     actions = {},     -- 面板动作派发（actions.lua 实现）
     state = {
         frozenPlayers = {},
+        frozenLicenses = {},
+        godmodePlayers = {},
+        globalFrozen = false,
+        checkJoinPolicy = {
+            failClosed = GetConvar('zd_check_join_fail_closed', 'false') == 'true',
+            timeoutMs = math.max(1000, GetConvarInt('zd_check_join_timeout_ms', 5000)),
+        },
     },
 }
+
+function ZDM.saveFrozenLicenses()
+    if SetResourceKvp then
+        pcall(SetResourceKvp, 'zd_frozen_licenses', json.encode(ZDM.state.frozenLicenses or {}))
+    end
+end
+
+function ZDM.saveGlobalFrozen()
+    if SetResourceKvp then
+        pcall(SetResourceKvp, 'zd_global_frozen', ZDM.state.globalFrozen == true and 'true' or 'false')
+    end
+end
+
+local function resolvePlayerLicense(src)
+    if GetPlayerIdentifierByType then
+        local lic = GetPlayerIdentifierByType(src, 'license') or ''
+        if lic ~= '' then return lic end
+    end
+    if GetPlayerIdentifiers then
+        for _, ident in ipairs(GetPlayerIdentifiers(src) or {}) do
+            if type(ident) == 'string' and ident:sub(1, 8) == 'license:' then
+                return ident
+            end
+        end
+    end
+    return ''
+end
+
+-- While a global freeze is active, persist every participating player's license
+-- as soon as we learn it. This keeps the freeze effective if the player leaves
+-- before an admin later unfreezes an individual player and clears the global flag.
+local function persistGlobalFrozenLicense(src, saveNow)
+    if not ZDM.state.globalFrozen then return end
+    local lic = resolvePlayerLicense(src)
+    if lic ~= '' and not ZDM.state.frozenLicenses[lic] then
+        ZDM.state.frozenLicenses[lic] = true
+        if saveNow and ZDM.saveFrozenLicenses then
+            ZDM.saveFrozenLicenses()
+        end
+    end
+end
+
+if GetResourceKvpString then
+    local okK, rawK = pcall(GetResourceKvpString, 'zd_frozen_licenses')
+    if okK and type(rawK) == 'string' and rawK ~= '' then
+        local okD, dec = pcall(json.decode, rawK)
+        if okD and type(dec) == 'table' then
+            ZDM.state.frozenLicenses = dec
+        end
+    end
+    local okG, rawG = pcall(GetResourceKvpString, 'zd_global_frozen')
+    if okG and rawG == 'true' then
+        ZDM.state.globalFrozen = true
+    end
+end
+
+function ZDM.setCheckJoinPolicy(failClosed, timeoutMs)
+    local fc = (failClosed == true or tostring(failClosed) == 'true')
+    local t = math.floor(tonumber(timeoutMs) or 5000)
+    if t < 1000 then t = 1000 end
+    if t > 30000 then t = 30000 end
+    ZDM.state.checkJoinPolicy.failClosed = fc
+    ZDM.state.checkJoinPolicy.timeoutMs = t
+    pcall(SetConvar, 'zd_check_join_fail_closed', fc and 'true' or 'false')
+    pcall(SetConvar, 'zd_check_join_timeout_ms', tostring(t))
+end
+
+-- 不再信任客户端上报的 zd:server:syncGodmode 布尔值；无敌状态仅由服务端管理动作维护
+
+AddEventHandler('playerDropped', function()
+    local src = source
+    if src then
+        persistGlobalFrozenLicense(src, true)
+        ZDM.state.godmodePlayers[tostring(src)] = nil
+        ZDM.state.frozenPlayers[tostring(src)] = nil
+    end
+end)
 
 ZDM.log = log
 
@@ -240,6 +324,118 @@ ZDM.fw.getCore = getCore
 -- 在线数据采集
 --------------------------------------------------------------------------------
 
+local function normStatusPct(val, maxVal)
+    local n = tonumber(val)
+    if not n then return nil end
+    local m = tonumber(maxVal)
+    if m and m > 0 then
+        n = (n / m) * 100.0
+    elseif n > 100 then
+        n = n / 10000.0
+    end
+    if n < 0 then n = 0 elseif n > 100 then n = 100 end
+    return math.floor(n + 0.5)
+end
+
+local function readPlayerStatuses(id, xp, qbp)
+    if qbp and type(qbp.PlayerData) == 'table' and type(qbp.PlayerData.metadata) == 'table' then
+        local md = qbp.PlayerData.metadata
+        if md.hunger ~= nil or md.thirst ~= nil or md.stress ~= nil then
+            return {
+                hunger = normStatusPct(md.hunger),
+                thirst = normStatusPct(md.thirst),
+                stress = normStatusPct(md.stress) or 0
+            }
+        end
+    end
+
+    if GetResourceState and GetResourceState('esx_status') == 'started' then
+        local hunger, thirst, stress = nil, nil, nil
+        pcall(function()
+            TriggerEvent('esx_status:getStatus', id, 'hunger', function(s)
+                if s then
+                    if type(s.percent) == 'number' then
+                        hunger = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
+                        hunger = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        hunger = normStatusPct(s.val, s.max)
+                    end
+                end
+            end)
+            TriggerEvent('esx_status:getStatus', id, 'thirst', function(s)
+                if s then
+                    if type(s.percent) == 'number' then
+                        thirst = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
+                        thirst = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        thirst = normStatusPct(s.val, s.max)
+                    end
+                end
+            end)
+            TriggerEvent('esx_status:getStatus', id, 'stress', function(s)
+                if s then
+                    if type(s.percent) == 'number' then
+                        stress = normStatusPct(s.percent)
+                    elseif type(s.getPercent) == 'function' then
+                        stress = normStatusPct(s.getPercent())
+                    elseif s.val ~= nil then
+                        stress = normStatusPct(s.val, s.max)
+                    end
+                end
+            end)
+        end)
+        if hunger ~= nil or thirst ~= nil or stress ~= nil then
+            return {
+                hunger = hunger,
+                thirst = thirst,
+                stress = stress or 0
+            }
+        end
+    end
+
+    if xp and type(xp.get) == 'function' then
+        local okList, stList = pcall(xp.get, 'status')
+        if okList and type(stList) == 'table' then
+            local hunger, thirst, stress = nil, nil, nil
+            for _, item in ipairs(stList) do
+                if type(item) == 'table' then
+                    local pct = item.percent ~= nil and normStatusPct(item.percent) or normStatusPct(item.val)
+                    if item.name == 'hunger' then hunger = pct
+                    elseif item.name == 'thirst' then thirst = pct
+                    elseif item.name == 'stress' then stress = pct end
+                end
+            end
+            if hunger ~= nil or thirst ~= nil or stress ~= nil then
+                return { hunger = hunger, thirst = thirst, stress = stress or 0 }
+            end
+        end
+    end
+
+    if Player then
+        local okSt, st = pcall(function() return Player(id) and Player(id).state end)
+        if okSt and st and (st.hunger ~= nil or st.thirst ~= nil or st.stress ~= nil) then
+            return {
+                hunger = normStatusPct(st.hunger),
+                thirst = normStatusPct(st.thirst),
+                stress = normStatusPct(st.stress) or 0
+            }
+        end
+    end
+    return nil
+end
+
+-- 玩家名按字节做百分号编码后再放入 JSON。
+-- CfxLua/不同 JSON 实现对非 ASCII 字符串的处理不一致时，编码结果只剩 ASCII，
+-- 面板侧解码即可无损还原 UTF-8 名字；旧的 name 字段继续保留兼容。
+local function encodeNameForTransport(value)
+    local text = tostring(value or '')
+    return (text:gsub('[^A-Za-z0-9_%.~%-]', function(ch)
+        return string.format('%%%02X', string.byte(ch))
+    end))
+end
+
 local function collectPlayers()
     local list = {}
     local esx = getESX()
@@ -252,10 +448,12 @@ local function collectPlayers()
         local lic = GetPlayerIdentifierByType(id, 'license') or ''
         local ident = lic
         local displayName = GetPlayerName(id) or ('ID ' .. pid)
+        local xp = nil
         local qbp = nil
         if esx and esx.GetPlayerFromId then
-            local ok, xp = pcall(esx.GetPlayerFromId, id)
-            if ok and xp then
+            local ok, resX = pcall(esx.GetPlayerFromId, id)
+            if ok and resX then
+                xp = resX
                 if xp.identifier and xp.identifier ~= '' then
                     ident = tostring(xp.identifier)
                 end
@@ -293,26 +491,9 @@ local function collectPlayers()
         local maxHp = ped ~= 0 and GetEntityMaxHealth(ped) or 200
         local armour = ped ~= 0 and GetPedArmour and (GetPedArmour(ped) or 0) or 0
         local heading = ped ~= 0 and GetEntityHeading and math.floor((GetEntityHeading(ped) or 0) + 0.5) or 0
-        local invincible = GetPlayerInvincible and (GetPlayerInvincible(id) == true) or false
+        local invincible = (ZDM.state.godmodePlayers[tostring(id)] == true) or (GetPlayerInvincible and (GetPlayerInvincible(id) == true)) or false
         local routingBucket = GetPlayerRoutingBucket and (GetPlayerRoutingBucket(id) or 0) or 0
-        local statuses = nil
-        if qbp and type(qbp.PlayerData) == 'table' and type(qbp.PlayerData.metadata) == 'table' then
-            local md = qbp.PlayerData.metadata
-            statuses = {
-                hunger = math.floor((tonumber(md.hunger) or 100) + 0.5),
-                thirst = math.floor((tonumber(md.thirst) or 100) + 0.5),
-                stress = math.floor((tonumber(md.stress) or 0) + 0.5)
-            }
-        elseif Player then
-            local okSt, st = pcall(function() return Player(id) and Player(id).state end)
-            if okSt and st and (st.hunger ~= nil or st.thirst ~= nil or st.stress ~= nil) then
-                statuses = {
-                    hunger = math.floor((tonumber(st.hunger) or 100) + 0.5),
-                    thirst = math.floor((tonumber(st.thirst) or 100) + 0.5),
-                    stress = math.floor((tonumber(st.stress) or 0) + 0.5)
-                }
-            end
-        end
+        local statuses = readPlayerStatuses(id, xp, qbp)
         local vehHash = 0
         local plate = ''
         local speed = 0
@@ -376,6 +557,7 @@ local function collectPlayers()
         list[#list + 1] = {
             id = id,
             name = displayName,
+            name_encoded = encodeNameForTransport(displayName),
             identifier = ident,
             license = lic,
             identifiers = idents,
@@ -383,6 +565,7 @@ local function collectPlayers()
             ping = GetPlayerPing(id),
             routing_bucket = routingBucket,
             invincible = invincible,
+            frozen = (ZDM.state.frozenPlayers[tostring(id)] == true) or (ZDM.state.frozenPlayers[id] == true),
             inVehicle = veh ~= 0,
             in_vehicle = veh ~= 0,
             plate = plate,
@@ -517,6 +700,14 @@ RegisterNetEvent('zd:server:clientReady', function()
     st.graceUntil = now + HB_GRACE_JOIN_SEC
     clientHeartbeats[src] = st
     sendHbChallenge(src, st, now)
+    local lic = resolvePlayerLicense(src)
+    if ZDM.state.globalFrozen then
+        persistGlobalFrozenLicense(src, true)
+    end
+    if ZDM.state.globalFrozen or (lic ~= '' and ZDM.state.frozenLicenses[lic]) then
+        ZDM.state.frozenPlayers[tostring(src)] = true
+        TriggerClientEvent('zd_monitor:clientAction', src, 'freeze')
+    end
 end)
 
 RegisterNetEvent('zd:server:clientHeartbeat', function(data)
@@ -611,14 +802,42 @@ end)
 AddEventHandler('playerConnecting', function(name, setKickReason, deferrals)
     local src = source
     local license = GetPlayerIdentifierByType(src, 'license') or ''
+    local discord = GetPlayerIdentifierByType(src, 'discord') or ''
+    local identifiers = {}
+    if GetPlayerIdentifiers then
+        for _, v in ipairs(GetPlayerIdentifiers(src)) do
+            if type(v) == 'string' and v ~= '' then
+                identifiers[#identifiers + 1] = v
+            end
+        end
+    end
+    local hwids = {}
+    if GetNumPlayerTokens and GetPlayerToken then
+        local numTokens = GetNumPlayerTokens(src) or 0
+        for i = 0, numTokens - 1 do
+            local tok = GetPlayerToken(src, i)
+            if type(tok) == 'string' and tok ~= '' then
+                hwids[#hwids + 1] = tok
+            end
+        end
+    end
+
     deferrals.defer()
     Wait(0)
     deferrals.update('[ZDAdmin] 正在校验账号与服务器白名单状态...')
 
     local done = false
+    local policy = (ZDM.state and ZDM.state.checkJoinPolicy) or {}
+    local failClosed = policy.failClosed == true
+    local timeoutMs = tonumber(policy.timeoutMs) or 5000
+    if timeoutMs < 1000 then timeoutMs = 1000 end
+
     postIntercom('/check-join', {
         name = name or 'Unknown',
-        license = license
+        license = license,
+        discord = discord,
+        identifiers = identifiers,
+        hwids = hwids
     }, function(code, body)
         if done then return end
         done = true
@@ -628,14 +847,42 @@ AddEventHandler('playerConnecting', function(name, setKickReason, deferrals)
                 deferrals.done(data.reason or '[ZDAdmin] 您暂时无法加入此服务器')
                 return
             end
+            deferrals.done()
+            return
         end
-        deferrals.done()
+        local errMsg = string.format('/check-join 请求失败 (HTTP %s)', tostring(code))
+        print('[ZDAdmin] ^3' .. errMsg .. (failClosed and '，按 fail-closed 拒绝入服^0' or '，按 fail-open 放行^0'))
+        postIntercom('/server-logs', {
+            type = 'checkJoinFailure',
+            source_id = src,
+            source_name = name or 'Unknown',
+            identifier = license,
+            message = errMsg .. (failClosed and '（已拒绝入服）' or '（已放行）')
+        })
+        if failClosed then
+            deferrals.done('[ZDAdmin] 无法连接管理面板进行入服校验，请稍后再试。')
+        else
+            deferrals.done()
+        end
     end)
 
-    SetTimeout(5000, function()
+    SetTimeout(timeoutMs, function()
         if not done then
             done = true
-            deferrals.done()
+            local errMsg = string.format('/check-join 校验超时 (%dms)', timeoutMs)
+            print('[ZDAdmin] ^3' .. errMsg .. (failClosed and '，按 fail-closed 拒绝入服^0' or '，按 fail-open 放行^0'))
+            postIntercom('/server-logs', {
+                type = 'checkJoinFailure',
+                source_id = src,
+                source_name = name or 'Unknown',
+                identifier = license,
+                message = errMsg .. (failClosed and '（已拒绝入服）' or '（已放行）')
+            })
+            if failClosed then
+                deferrals.done('[ZDAdmin] 入服校验超时，请稍后再试。')
+            else
+                deferrals.done()
+            end
         end
     end)
 end)
