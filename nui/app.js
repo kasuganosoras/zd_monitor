@@ -1575,6 +1575,10 @@ function getMenuSpec(id) {
         }
       });
     }
+    items.push(
+      { icon: 'copy', label: '复制当前坐标 (XYZ)', run: () => postNUI('selfAction', { action: 'copyCoords', withHeading: false }) },
+      { icon: 'copy', label: '复制当前坐标 (XYZH)', run: () => postNUI('selfAction', { action: 'copyCoords', withHeading: true }) }
+    );
     if (hasPerm('players:edit')) {
       items.push(
         { icon: 'compass', label: '显示实时坐标 HUD', toggle: 'showCoords', run: () => toggleSelf('showCoords') },

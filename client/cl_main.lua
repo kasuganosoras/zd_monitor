@@ -605,8 +605,10 @@ if noclipKeybind ~= '' then
 end
 
 RegisterNUICallback('selfAction', function(data, cb)
-    if not adminAccess or not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
-    local act = data.action
+    if not adminAccess then cb({ ok = false, error = 'forbidden' }) return end
+    local act = data and data.action or ''
+    -- 复制当前坐标是只读的本地操作，允许所有已认证管理员使用
+    if act ~= 'copyCoords' and not hasPermission('players:edit') then cb({ ok = false, error = 'forbidden' }) return end
     local ped = PlayerPedId()
     local inVehOverride = nil
 

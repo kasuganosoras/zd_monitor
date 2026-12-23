@@ -12,6 +12,7 @@ if not ZDM or not ZDM.enabled then return end
 local fw = ZDM.fw
 local getCore = fw.getCore
 local getESX = fw.getESX
+local getQB = fw.getQB
 local getQBPlayer = fw.getQBPlayer
 local replyAction = ZDM.reply
 
@@ -178,10 +179,19 @@ function ZDM.actions.handle(reqId, data)
         if okX then xp = resX end
     end
     local qbp, isQbx = nil, false
+    local qbObj = nil
     -- 不再因为 zerodream_core 存在就跳过 QB 解析：core 可能只是桥接层，
-    -- 它没实现的动作（例如 set_status 读写 metadata）仍需要 qbp。
-    if src and not xp then
-        qbp, isQbx = getQBPlayer(src)
+    -- 它没实现的动作（例如 set_status、get_jobs、SetJob）仍需要原生框架对象。
+    -- 即使当前没有 src（如 get_jobs 面板级动作），也需要先探测 QB 框架类型。
+    if not xp then
+        local qbDetected, qbIsQbx = getQB()
+        qbObj = qbDetected
+        isQbx = qbIsQbx == true
+        if src then
+            local qbPlayer, qbPlayerIsQbx = getQBPlayer(src)
+            qbp = qbPlayer
+            if qbPlayerIsQbx then isQbx = true end
+        end
     end
 
     if action == 'send_chat' then
@@ -341,14 +351,14 @@ function ZDM.actions.handle(reqId, data)
         if esx and esx.GetJobs then
             local ok, res = pcall(esx.GetJobs)
             if ok and type(res) == 'table' then rawJobs = res end
-        elseif isQbx then
+        elseif qbObj and isQbx then
             local okJ, resJ = pcall(function() return exports.qbx_core:GetJobs() end)
             if okJ and type(resJ) == 'table' then rawJobs = resJ end
             local okG, resG = pcall(function() return exports.qbx_core:GetGangs() end)
             if okG and type(resG) == 'table' then rawGangs = resG end
-        elseif qb and type(qb.Shared) == 'table' then
-            if type(qb.Shared.Jobs) == 'table' then rawJobs = qb.Shared.Jobs end
-            if type(qb.Shared.Gangs) == 'table' then rawGangs = qb.Shared.Gangs end
+        elseif qbObj and type(qbObj.Shared) == 'table' then
+            if type(qbObj.Shared.Jobs) == 'table' then rawJobs = qbObj.Shared.Jobs end
+            if type(qbObj.Shared.Gangs) == 'table' then rawGangs = qbObj.Shared.Gangs end
         end
 
         local function collectMap(raw, target)
@@ -553,7 +563,296 @@ function ZDM.actions.handle(reqId, data)
     end
 
     if action == 'sync_player' then
-        if core and core.Player then
+        local function normPos(p)
+            if type(p) == 'table' and p.x ~= nil and p.y ~= nil and p.z ~= nil then
+                return {
+                    x = tonumber(p.x) or 0.0,
+                    y = tonumber(p.y) or 0.0,
+                    z = tonumber(p.z) or 0.0,
+                    h = tonumber(p.h or p.w) or 0.0
+                }
+            end
+            return nil
+        end
+
+        local function gradeLevelOf(raw)
+            if type(raw) == 'table' then
+                return tonumber(raw.level or raw.grade)
+            end
+            return tonumber(raw)
+        end
+
+        local function normalizeGrade(raw)
+            local n = tonumber(raw)
+            if not n then return 0 end
+            return math.floor(n)
+        end
+
+        -- 原生 ESX 框架同步：zerodream_core 作为桥接层时，职业/权限组必须走 ESX 原生接口
+        local function syncESXPlayer()
+            local errors = {}
+
+            if data.money ~= nil and xp.setAccountMoney then
+                local okM, errM = pcall(xp.setAccountMoney, 'money', tonumber(data.money) or 0, 'admin_panel_edit')
+                if not okM then
+                    errors[#errors + 1] = '同步现金失败: ' .. tostring(errM)
+                end
+            end
+            if data.bank ~= nil and xp.setAccountMoney then
+                local okB, errB = pcall(xp.setAccountMoney, 'bank', tonumber(data.bank) or 0, 'admin_panel_edit')
+                if not okB then
+                    errors[#errors + 1] = '同步银行失败: ' .. tostring(errB)
+                end
+            end
+            if data.black_money ~= nil and xp.setAccountMoney then
+                local okBM, errBM = pcall(xp.setAccountMoney, 'black_money', tonumber(data.black_money) or 0, 'admin_panel_edit')
+                if not okBM then
+                    errors[#errors + 1] = '同步黑钱失败: ' .. tostring(errBM)
+                end
+            end
+
+            if data.job ~= nil then
+                local jobName = tostring(data.job)
+                local gradeNum = normalizeGrade(data.job_grade)
+                if jobName == '' then
+                    errors[#errors + 1] = '职业名称不能为空'
+                elseif type(xp.setJob) ~= 'function' then
+                    errors[#errors + 1] = '当前 ESX 玩家对象不支持 setJob 接口'
+                else
+                    local function jobMatches()
+                        if type(xp.job) ~= 'table' then return true end
+                        if tostring(xp.job.name or '') ~= jobName then return false end
+                        local curGrade = gradeLevelOf(xp.job.grade)
+                        if curGrade == nil then return true end
+                        return math.floor(curGrade) == gradeNum
+                    end
+                    local okJ, errJ = pcall(xp.setJob, jobName, gradeNum)
+                    if not okJ or not jobMatches() then
+                        local firstErr = okJ and '职业状态未变化' or tostring(errJ)
+                        local okJ2, errJ2 = pcall(xp.setJob, jobName, tostring(gradeNum))
+                        if not okJ2 or not jobMatches() then
+                            local secondErr = okJ2 and '职业状态未变化' or tostring(errJ2)
+                            ZDM.log(('^3[sync_player] ESX setJob(%s, %d) 失败: %s / %s^7'):format(jobName, gradeNum, firstErr, secondErr))
+                            errors[#errors + 1] = ('修改 ESX 职业失败（%s 职级 %d）: %s'):format(jobName, gradeNum, firstErr)
+                        end
+                    end
+                end
+            end
+
+            if data.group ~= nil and xp.setGroup then
+                local okG, errG = pcall(xp.setGroup, tostring(data.group))
+                if not okG then
+                    errors[#errors + 1] = '同步权限组失败: ' .. tostring(errG)
+                end
+            end
+
+            if core and core.Player and core.Player.SetExtra and type(data.extra) == 'table' then
+                for ek, ev in pairs(data.extra) do
+                    if ek ~= 'banReason' and ek ~= 'banExpire' and ek ~= 'banOperator' and ek ~= 'banLog' then
+                        pcall(core.Player.SetExtra, src, tostring(ek), ev)
+                    end
+                end
+            end
+
+            local pos = normPos(data.position)
+            if pos then
+                if xp.setCoords then
+                    pcall(xp.setCoords, pos)
+                end
+                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+            end
+
+            SetTimeout(50, flushTxLogs)
+            return errors
+        end
+
+        -- 原生 QBox / QBCore 框架同步
+        local function syncQBPlayer()
+            local errors = {}
+
+            local function setMoney(mType, val)
+                if isQbx then
+                    local okCall, res = pcall(function() return exports.qbx_core:SetMoney(src, mType, val, 'admin_panel_edit') end)
+                    if not okCall then return false, tostring(res) end
+                    if res == false then return false, 'qbx_core SetMoney 返回 false' end
+                    return true
+                elseif qbp.Functions and qbp.Functions.SetMoney then
+                    local okCall, res = pcall(qbp.Functions.SetMoney, mType, val, 'admin_panel_edit')
+                    if not okCall then return false, tostring(res) end
+                    if res == false then return false, 'Player.Functions.SetMoney 返回 false' end
+                    return true
+                end
+                return false, '当前 QB 框架未提供 SetMoney 接口'
+            end
+
+            if data.cash ~= nil then
+                local okM, errM = setMoney('cash', tonumber(data.cash) or 0)
+                if not okM then errors[#errors + 1] = '同步现金失败: ' .. tostring(errM) end
+            end
+            if data.bank ~= nil then
+                local okM, errM = setMoney('bank', tonumber(data.bank) or 0)
+                if not okM then errors[#errors + 1] = '同步银行失败: ' .. tostring(errM) end
+            end
+            if data.crypto ~= nil then
+                local okM, errM = setMoney('crypto', tonumber(data.crypto) or 0)
+                if not okM then errors[#errors + 1] = '同步加密货币失败: ' .. tostring(errM) end
+            end
+            if type(data.accounts) == 'table' then
+                for accKey, accVal in pairs(data.accounts) do
+                    if accKey ~= 'cash' and accKey ~= 'bank' and accKey ~= 'crypto' then
+                        local okM, errM = setMoney(tostring(accKey), tonumber(accVal) or 0)
+                        if not okM then
+                            errors[#errors + 1] = ('同步账户 %s 失败: %s'):format(tostring(accKey), tostring(errM))
+                        end
+                    end
+                end
+            end
+
+            local function syncQBJobOrGang(kind, name, grade, kindLabel)
+                local method = kind == 'job' and 'SetJob' or 'SetGang'
+                local attempts = {}
+                if isQbx then
+                    if kind == 'job' then
+                        attempts[#attempts + 1] = {
+                            label = 'qbx_core:SetJob',
+                            fn = function(g) return exports.qbx_core:SetJob(src, name, g) end
+                        }
+                    else
+                        attempts[#attempts + 1] = {
+                            label = 'qbx_core:SetGang',
+                            fn = function(g) return exports.qbx_core:SetGang(src, name, g) end
+                        }
+                    end
+                end
+                if qbp.Functions then
+                    if kind == 'job' and qbp.Functions.SetJob then
+                        attempts[#attempts + 1] = {
+                            label = 'Player.Functions.SetJob',
+                            fn = function(g) return qbp.Functions.SetJob(name, g) end
+                        }
+                    elseif kind == 'gang' and qbp.Functions.SetGang then
+                        attempts[#attempts + 1] = {
+                            label = 'Player.Functions.SetGang',
+                            fn = function(g) return qbp.Functions.SetGang(name, g) end
+                        }
+                    end
+                end
+                local function matches()
+                    if type(qbp.PlayerData) ~= 'table' then return true end
+                    local cur = qbp.PlayerData[kind]
+                    if type(cur) ~= 'table' then return true end
+                    local curName = tostring(cur.name or '')
+                    if curName == '' then return true end
+                    if curName ~= name then return false end
+                    local curGrade = gradeLevelOf(cur.grade)
+                    if curGrade == nil then return true end
+                    return math.floor(curGrade) == grade
+                end
+                local lastErr = nil
+                for _, gradeVal in ipairs({ grade, tostring(grade) }) do
+                    for _, att in ipairs(attempts) do
+                        local okCall, res = pcall(att.fn, gradeVal)
+                        if not okCall then
+                            lastErr = ('%s(%s, %s) 异常: %s'):format(att.label, name, tostring(gradeVal), tostring(res))
+                        elseif res == false then
+                            lastErr = ('%s(%s, %s) 返回 false'):format(att.label, name, tostring(gradeVal))
+                        elseif matches() then
+                            return true, nil
+                        else
+                            lastErr = ('%s(%s, %s) 执行后玩家%s状态未变化'):format(att.label, name, tostring(gradeVal), kindLabel)
+                        end
+                    end
+                end
+                if lastErr then
+                    ZDM.log(('^3[sync_player] %s 失败: %s^7'):format(method, lastErr))
+                end
+                return false, lastErr or (method .. ' 接口不可用')
+            end
+
+            if data.job ~= nil then
+                local jobName = tostring(data.job)
+                local grade = normalizeGrade(data.job_grade)
+                if jobName == '' then
+                    errors[#errors + 1] = '职业名称不能为空'
+                else
+                    local okJ, errJ = syncQBJobOrGang('job', jobName, grade, '职业')
+                    if not okJ then
+                        errors[#errors + 1] = ('修改 %s 职业失败（%s 职级 %d）: %s'):format(isQbx and 'QBox' or 'QBCore', jobName, grade, tostring(errJ))
+                    end
+                end
+            end
+
+            if data.gang ~= nil then
+                local gangName = tostring(data.gang)
+                local grade = normalizeGrade(data.gang_grade)
+                if gangName == '' then
+                    errors[#errors + 1] = '帮派名称不能为空'
+                else
+                    local okG, errG = syncQBJobOrGang('gang', gangName, grade, '帮派')
+                    if not okG then
+                        errors[#errors + 1] = ('修改 %s 帮派失败（%s 职级 %d）: %s'):format(isQbx and 'QBox' or 'QBCore', gangName, grade, tostring(errG))
+                    end
+                end
+            end
+
+            if type(data.metadata) == 'table' then
+                for mk, mv in pairs(data.metadata) do
+                    local mkey = tostring(mk)
+                    local okCall, res
+                    if isQbx then
+                        okCall, res = pcall(function() return exports.qbx_core:SetMetadata(src, mkey, mv) end)
+                    elseif qbp.Functions and qbp.Functions.SetMetaData then
+                        okCall, res = pcall(qbp.Functions.SetMetaData, mkey, mv)
+                    elseif qbp.Functions and qbp.Functions.SetMetadata then
+                        okCall, res = pcall(qbp.Functions.SetMetadata, mkey, mv)
+                    else
+                        okCall, res = false, '当前 QB 框架未提供 SetMetadata 接口'
+                    end
+                    if not okCall then
+                        errors[#errors + 1] = ('同步元数据 %s 失败: %s'):format(mkey, tostring(res))
+                    end
+                end
+            end
+
+            -- 角色基础信息（姓名/电话）实时写回内存并尝试保存
+            if type(data.charinfo) == 'table' and type(qbp.PlayerData) == 'table' then
+                if type(qbp.PlayerData.charinfo) ~= 'table' then
+                    qbp.PlayerData.charinfo = {}
+                end
+                for ck, cv in pairs(data.charinfo) do
+                    qbp.PlayerData.charinfo[tostring(ck)] = cv
+                end
+                if qbp.Functions then
+                    if qbp.Functions.Save then
+                        pcall(qbp.Functions.Save)
+                    elseif qbp.Functions.save then
+                        pcall(qbp.Functions.save)
+                    end
+                end
+            end
+
+            local pos = normPos(data.position)
+            if pos then
+                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
+            end
+
+            SetTimeout(50, flushTxLogs)
+            return errors
+        end
+
+        if xp then
+            local errors = syncESXPlayer()
+            if #errors > 0 then
+                return replyAction(reqId, false, table.concat(errors, '；'))
+            end
+            return replyAction(reqId, true, '已实时同步至在线 ESX 玩家')
+        elseif qbp then
+            local errors = syncQBPlayer()
+            if #errors > 0 then
+                return replyAction(reqId, false, table.concat(errors, '；'))
+            end
+            return replyAction(reqId, true, isQbx and '已实时同步至在线 QBox 玩家' or '已实时同步至在线 QBCore 玩家')
+        elseif core and core.Player and not esx and not qbObj then
             if data.money ~= nil then
                 core.Player.SetMoney(src, tonumber(data.money) or 0, 'admin_panel_edit')
             end
@@ -585,120 +884,14 @@ function ZDM.actions.handle(reqId, data)
                     if data.team ~= nil then pdata.team = (data.team ~= '' and tostring(data.team) or nil) end
                 end
             end
-            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
-                local pos = {
-                    x = tonumber(data.position.x) or 0.0,
-                    y = tonumber(data.position.y) or 0.0,
-                    z = tonumber(data.position.z) or 0.0,
-                    h = tonumber(data.position.h) or 0.0
-                }
+            local pos = normPos(data.position)
+            if pos then
                 core.Player.SetPosition(src, pos)
                 TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
             end
             return replyAction(reqId, true, '已实时同步至在线玩家')
-        elseif xp then
-            if data.money ~= nil and xp.setAccountMoney then
-                xp.setAccountMoney('money', tonumber(data.money) or 0, 'admin_panel_edit')
-            end
-            if data.bank ~= nil and xp.setAccountMoney then
-                xp.setAccountMoney('bank', tonumber(data.bank) or 0, 'admin_panel_edit')
-            end
-            if data.black_money ~= nil and xp.setAccountMoney then
-                xp.setAccountMoney('black_money', tonumber(data.black_money) or 0, 'admin_panel_edit')
-            end
-            if data.job ~= nil and xp.setJob then
-                local jobName = tostring(data.job)
-                local gradeNum = math.floor(tonumber(data.job_grade) or 0)
-                local okJ, errJ = pcall(xp.setJob, jobName, gradeNum)
-                if not okJ then
-                    ZDM.log(('^3[sync_player] xp.setJob(%s, %d) 异常: %s^7'):format(jobName, gradeNum, tostring(errJ)))
-                elseif xp.job and tostring(xp.job.name or '') ~= jobName then
-                    pcall(xp.setJob, jobName, tostring(gradeNum))
-                end
-            end
-            if data.group ~= nil and xp.setGroup then
-                xp.setGroup(tostring(data.group))
-            end
-            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
-                local pos = {
-                    x = tonumber(data.position.x) or 0.0,
-                    y = tonumber(data.position.y) or 0.0,
-                    z = tonumber(data.position.z) or 0.0,
-                    h = tonumber(data.position.h) or 0.0
-                }
-                if xp.setCoords then
-                    pcall(xp.setCoords, pos)
-                end
-                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
-            end
-            SetTimeout(50, flushTxLogs)
-            return replyAction(reqId, true, '已实时同步至在线 ESX 玩家')
-        elseif qbp then
-            local setMoney = function(mType, val)
-                if isQbx then
-                    pcall(function() exports.qbx_core:SetMoney(src, mType, val, 'admin_panel_edit') end)
-                elseif qbp.Functions and qbp.Functions.SetMoney then
-                    pcall(qbp.Functions.SetMoney, mType, val, 'admin_panel_edit')
-                end
-            end
-            if data.cash ~= nil then setMoney('cash', tonumber(data.cash) or 0) end
-            if data.bank ~= nil then setMoney('bank', tonumber(data.bank) or 0) end
-            if data.crypto ~= nil then setMoney('crypto', tonumber(data.crypto) or 0) end
-            if type(data.accounts) == 'table' then
-                for accKey, accVal in pairs(data.accounts) do
-                    if accKey ~= 'cash' and accKey ~= 'bank' and accKey ~= 'crypto' then
-                        setMoney(tostring(accKey), tonumber(accVal) or 0)
-                    end
-                end
-            end
-            if data.job ~= nil then
-                local jobName = tostring(data.job)
-                local grade = math.floor(tonumber(data.job_grade) or 0)
-                local okJ, resJ = false, nil
-                if isQbx then
-                    okJ, resJ = pcall(function() return exports.qbx_core:SetJob(src, jobName, grade) end)
-                elseif qbp.Functions and qbp.Functions.SetJob then
-                    okJ, resJ = pcall(qbp.Functions.SetJob, jobName, grade)
-                end
-                if not okJ or resJ == false then
-                    ZDM.log(('^3[sync_player] SetJob(%s, %d) 失败: ok=%s res=%s^7'):format(jobName, grade, tostring(okJ), tostring(resJ)))
-                end
-            end
-            if data.gang ~= nil then
-                local gangName = tostring(data.gang)
-                local grade = math.floor(tonumber(data.gang_grade) or 0)
-                local okG, resG = false, nil
-                if isQbx then
-                    okG, resG = pcall(function() return exports.qbx_core:SetGang(src, gangName, grade) end)
-                elseif qbp.Functions and qbp.Functions.SetGang then
-                    okG, resG = pcall(qbp.Functions.SetGang, gangName, grade)
-                end
-                if not okG or resG == false then
-                    ZDM.log(('^3[sync_player] SetGang(%s, %d) 失败: ok=%s res=%s^7'):format(gangName, grade, tostring(okG), tostring(resG)))
-                end
-            end
-            if type(data.metadata) == 'table' then
-                for mk, mv in pairs(data.metadata) do
-                    if isQbx then
-                        pcall(function() exports.qbx_core:SetMetadata(src, tostring(mk), mv) end)
-                    elseif qbp.Functions and qbp.Functions.SetMetaData then
-                        pcall(qbp.Functions.SetMetaData, tostring(mk), mv)
-                    end
-                end
-            end
-            if data.position and data.position.x ~= nil and data.position.y ~= nil and data.position.z ~= nil then
-                local pos = {
-                    x = tonumber(data.position.x) or 0.0,
-                    y = tonumber(data.position.y) or 0.0,
-                    z = tonumber(data.position.z) or 0.0,
-                    h = tonumber(data.position.h or data.position.w) or 0.0
-                }
-                TriggerClientEvent('zd_monitor:clientAction', src, 'teleport', pos)
-            end
-            SetTimeout(50, flushTxLogs)
-            return replyAction(reqId, true, '已实时同步至在线 QBox 玩家')
         end
-        return replyAction(reqId, false, '游戏框架未就绪')
+        return replyAction(reqId, false, '在线玩家尚未加载对应框架角色数据，改动已保存到数据库，稍后生效')
     elseif action == 'get_inventory' then
         local invMap = nil
         -- ox_inventory 是实际背包数据的拥有者，优先读取，避免被 zerodream_core 等桥接层
